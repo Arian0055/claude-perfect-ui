@@ -1,0 +1,8 @@
+{
+  "max_lines": 10000,
+  "auto_navigate": true,
+  "auto_scroll": true,
+  "refresh_ms": 800,
+  "collapse_code": true,
+  "page_size": 10
+}

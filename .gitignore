@@ -1,0 +1,6 @@
+# runtime data lives in ~/.claude/claude-rtl-viewer (sessions/, offsets/, archive/, *.log)
+# this repo holds code only
+__pycache__/
+*.pyc
+*.log
+.DS_Store
