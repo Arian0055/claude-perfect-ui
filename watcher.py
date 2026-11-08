@@ -86,6 +86,34 @@ def _tool_use_md(block):
     if len(pretty) > 1200: pretty = pretty[:1200] + "\n…"
     return f"*{name}*\n\n" + _fence("json", pretty)
 
+import re
+# The model sometimes writes the tool-call SYNTAX as plain TEXT instead of a real
+# tool_use event (a model glitch). It then shows up raw in the viewer:
+#   call <invoke name="Bash"> <parameter name="command">...</parameter> </invoke>
+# This rewrites any such leaked block into a clean, readable markdown block so it
+# renders like a normal tool call instead of a wall of XML.
+_INVOKE_RE = re.compile(
+    r'(?:\bcall\s+)?<\s*(?:antml:)?invoke\s+name="([^"]+)"\s*>(.*?)</\s*(?:antml:)?invoke\s*>',
+    re.DOTALL | re.IGNORECASE)
+_PARAM_RE = re.compile(
+    r'<\s*(?:antml:)?parameter\s+name="([^"]+)"\s*>(.*?)</\s*(?:antml:)?parameter\s*>',
+    re.DOTALL | re.IGNORECASE)
+
+def _clean_leaked_invokes(text):
+    if "invoke" not in text.lower() or "<" not in text:
+        return text
+    def repl(m):
+        name = m.group(1)
+        params = dict(_PARAM_RE.findall(m.group(2)))
+        cmd = params.get("command")
+        if name == "Bash" and cmd is not None:
+            return f"**💻 Bash**\n\n" + _fence("bash", cmd.strip())
+        # generic: show tool name + its params as a small json block
+        body = json.dumps({k: v.strip() for k, v in params.items()},
+                          ensure_ascii=False, indent=2)
+        return f"*{name}*\n\n" + _fence("json", body)
+    return _INVOKE_RE.sub(repl, text)
+
 def extract_text(msg):
     content = (msg or {}).get("message", {}).get("content")
     if isinstance(content, str):
@@ -97,7 +125,7 @@ def extract_text(msg):
         if not isinstance(c, dict): continue
         t = c.get("type")
         if t == "text":
-            if c.get("text"): parts.append(c["text"])
+            if c.get("text"): parts.append(_clean_leaked_invokes(c["text"]))
         elif t == "tool_use":
             md = _tool_use_md(c)
             if md: parts.append(md)
@@ -240,7 +268,7 @@ def live_transcripts():
     for sid in live_session_ids():
         tp = transcript_for(sid)
         if tp: paths.add(tp)
-    window = int(cfg("live_window_sec", 180))   # 3 min of activity = "open"
+    window = int(cfg("live_window_sec", 1200))   # 20 min of activity = "open"
     for tp in recent_transcripts(window):
         paths.add(tp)
     return list(paths)

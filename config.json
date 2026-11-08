@@ -4,5 +4,6 @@
   "auto_scroll": true,
   "refresh_ms": 800,
   "collapse_code": true,
-  "page_size": 10
+  "page_size": 10,
+  "live_window_sec": 1200
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Claude · نمای فارسی</title>
+<title>Claude · Viewer</title>
 
 <!-- Tailwind (CDN) -->
 <script src="https://cdn.tailwindcss.com"></script>
@@ -29,6 +29,9 @@
   .turn-user .md, .turn-user{ color:#c9d1d9; }
   .turn-ai{ padding:2px; margin:0 0 1.4rem; border-bottom:1px solid #1b2129; padding-bottom:1.2rem; }
   .turn-ai:last-child{ border-bottom:0; }
+  /* subtle status marker (interrupted, etc.) — no box, dim, centered */
+  .turn-meta{ text-align:center; color:#6e7681; font-size:11px; font-style:italic;
+    margin:.6rem 0; opacity:.7; unicode-bidi:plaintext; }
   /* head row: label + time */
   .turn-head{ display:flex; align-items:center; gap:10px; margin-bottom:6px; flex-direction:row; }
   .turn-user .turn-head{ justify-content:space-between; }
@@ -47,6 +50,14 @@
   .md h1{ font-size:1.5rem } .md h2{ font-size:1.3rem } .md h3{ font-size:1.1rem }
   .md ul,.md ol{ padding-inline-start:1.5rem; margin:.5rem 0 } .md li{ margin:.25rem 0 }
   .md a{ color:#58a6ff; text-decoration:underline }
+  /* clickable file-path code chips */
+  .md a.filelink{ text-decoration:none; cursor:pointer; }
+  .md a.filelink > code{ transition:.12s; }
+  .md a.filelink:hover > code{ background:#2d333b; color:#79c0ff; text-decoration:underline; }
+  /* inline image attachments — small thumbnail, click to toggle full size */
+  .md img{ max-width:min(320px,100%); max-height:220px; border-radius:8px;
+    border:1px solid #30363d; margin:.5rem 0; cursor:zoom-in; display:block; object-fit:contain; }
+  .md img.zoomed{ max-width:100%; max-height:none; cursor:zoom-out; }
   .md strong{ color:#fff; font-weight:700 }
   /* separator between messages — clear divider with a centered dot */
   .md hr{ border:0; height:0; margin:2rem 0; position:relative; text-align:center; }
@@ -82,8 +93,8 @@
   /* bare pre (no language) fallback */
   .md > pre, .turn-ai > pre, .turn-user > pre{ direction:ltr; text-align:left; background:#161b22; border:1px solid #30363d; border-radius:12px; padding:14px 16px; overflow-x:auto; margin:.9rem 0; max-width:100%; }
   /* tables scroll inside themselves */
-  .md table{ border-collapse:collapse; width:100%; margin:.9rem 0; display:block; overflow-x:auto; }
-  .md th,.md td{ border:1px solid #30363d; padding:8px 12px; white-space:nowrap }
+  .md table{ border-collapse:collapse; width:100%; margin:.9rem 0; display:table; table-layout:fixed; }
+  .md th,.md td{ border:1px solid #30363d; padding:8px 12px; white-space:normal; overflow-wrap:anywhere; }
   .md th{ background:#161b22 }
   /* thin, nice scrollbars everywhere */
   *{ scrollbar-width:thin; scrollbar-color:#2a2f3a transparent; }   /* Firefox */
@@ -105,22 +116,22 @@
     <div id="tabs" class="tabscroll flex gap-1.5 px-3 pt-2 overflow-x-auto whitespace-nowrap"></div>
     <!-- controls row -->
     <div class="flex items-center gap-2 px-3 py-2 text-xs flex-wrap">
-      <button id="btnNav"  class="px-3 py-1.5 rounded-lg border border-[#30363d] bg-[#21262d] hover:bg-[#2d333b] transition">پیگیری خودکار: <b class="text-[#3fb950]">روشن</b></button>
+      <button id="btnNav"  class="px-3 py-1.5 rounded-lg border border-[#30363d] bg-[#21262d] hover:bg-[#2d333b] transition">Auto-follow: <b class="text-[#3fb950]">On</b></button>
       <div class="flex items-center rounded-lg border border-[#30363d] bg-[#21262d] overflow-hidden">
-        <button id="fontDec" class="px-2.5 py-1.5 hover:bg-[#2d333b] transition" title="کوچک‌تر">A−</button>
+        <button id="fontDec" class="px-2.5 py-1.5 hover:bg-[#2d333b] transition" title="Smaller">A−</button>
         <span id="fontVal" class="px-1 text-[#8b949e] text-[10px]">17</span>
-        <button id="fontInc" class="px-2.5 py-1.5 hover:bg-[#2d333b] transition" title="بزرگ‌تر">A+</button>
+        <button id="fontInc" class="px-2.5 py-1.5 hover:bg-[#2d333b] transition" title="Larger">A+</button>
       </div>
-      <span id="meta" class="ms-auto text-[#8b949e]">در حال بارگذاری…</span>
+      <span id="meta" class="ms-auto text-[#8b949e]">Loading…</span>
     </div>
   </header>
 
   <!-- conversation -->
   <main id="scroller" class="relative flex-1 overflow-y-auto overflow-x-hidden min-w-0 bg-[#0d1117]">
-    <div id="out" class="md px-4 sm:px-6 lg:px-8 py-5 w-full max-w-3xl lg:max-w-4xl xl:max-w-5xl 2xl:max-w-6xl mx-auto min-w-0">
+    <div id="out" class="md px-5 sm:px-8 lg:px-12 xl:px-16 py-5 w-full max-w-4xl lg:max-w-5xl xl:max-w-6xl 2xl:max-w-7xl mx-auto min-w-0">
       <!-- older button lives at the TOP of the conversation -->
       <div id="olderWrap" class="hidden justify-center mb-3">
-        <button id="btnOlder" class="px-4 py-1.5 rounded-full text-xs border border-[#30363d] bg-[#161b22] text-[#8b949e] hover:text-[#e6edf3] hover:border-[#484f58] transition">↑ نمایش ۱۰ پیام قدیمی‌تر</button>
+        <button id="btnOlder" class="px-4 py-1.5 rounded-full text-xs border border-[#30363d] bg-[#161b22] text-[#8b949e] hover:text-[#e6edf3] hover:border-[#484f58] transition">↑ Show 10 older messages</button>
       </div>
       <div id="turns"></div>
     </div>
@@ -130,7 +141,7 @@
 <!-- floating controls bottom-left, stacked above the left scrollbar -->
 <div class="fixed bottom-5 left-5 z-30 flex flex-col items-center gap-2">
   <!-- auto-scroll LOCK toggle -->
-  <button id="btnLock" title="قفل اسکرول خودکار"
+  <button id="btnLock" title="Lock auto-scroll"
     class="w-11 h-11 rounded-full grid place-items-center border shadow-lg shadow-black/40 transition active:scale-95
            bg-[#21262d] border-[#30363d] text-[#8b949e] hover:text-[#e6edf3]">
     <svg id="lockIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></svg>
@@ -139,7 +150,7 @@
   <button id="flyEnd"
     class="hidden items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#1f6feb] text-white text-sm shadow-lg shadow-black/40 hover:bg-[#388bfd] transition active:scale-95">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>
-    جدیدترین
+    Latest
   </button>
 </div>
 
@@ -189,7 +200,78 @@ function escapeRawHtml(md){
   const parts = md.split(/(```[\s\S]*?```|`[^`]*`)/g);
   return parts.map((p,i)=> i%2 ? p : p.replace(/</g,'&lt;').replace(/>/g,'&gt;')).join('');
 }
-function mdToHtml(md){ const s=escapeRawHtml(md); return window.marked ? marked.parse(s) : s; }
+// Claude Code wraps slash-commands, local `!bash` runs, background-task
+// notifications and injected reminders in XML tags that otherwise render as raw
+// literal noise. Turn each into clean markdown (a `/name` chip, a labelled code
+// block, a short task line) and drop pure boilerplate. Only harness wrapper tags
+// are touched — ordinary content tags (<url>, <div>, <img>…) are left alone.
+const HARNESS_TAG = /<\/?(?:antml:)?(command-(message|name|args)|command|sub-command|local-command-(caveat|stdout)|bash-(input|stdout|stderr)|task-notification|task-id|tool-use-id|output-file|status|summary|event|user-prompt-submit-hook|system-reminder|invoke|parameter|function_calls)\b/i;
+const NO_OUTPUT = /^\(.*no\s+output.*\)$/i;
+function cleanTags(md){
+  if (!HARNESS_TAG.test(md)) return md;
+
+  // --- slash command ---
+  md = md.replace(/<command-message>[\s\S]*?<\/command-message>/gi, '');   // redundant label
+  md = md.replace(/<command>[\s\S]*?<\/command>/gi, '');                   // raw template echo
+  md = md.replace(/<sub-command>[\s\S]*?<\/sub-command>/gi, '');
+  md = md.replace(/<command-name>\s*([\s\S]*?)\s*<\/command-name>/gi, (_,n)=> '`'+n.trim()+'` ');
+  md = md.replace(/<command-args>\s*([\s\S]*?)\s*<\/command-args>/gi, (_,a)=> a.trim());
+
+  // --- local `!bash` execution ---
+  md = md.replace(/<local-command-caveat>[\s\S]*?<\/local-command-caveat>/gi, '');   // boilerplate
+  md = md.replace(/<bash-input>\s*([\s\S]*?)\s*<\/bash-input>/gi,
+    (_,c)=> '\n```bash\n$ '+c.trim()+'\n```\n');
+  md = md.replace(/<(?:bash|local-command)-stdout>\s*([\s\S]*?)\s*<\/(?:bash|local-command)-stdout>/gi, (_,o)=>{
+    o = o.trim();
+    return (!o || NO_OUTPUT.test(o)) ? '' : '\n```\n'+o+'\n```\n';
+  });
+  md = md.replace(/<bash-stderr>\s*([\s\S]*?)\s*<\/bash-stderr>/gi, (_,e)=>{
+    e = e.trim();
+    return e ? '\n**stderr:**\n```\n'+e+'\n```\n' : '';
+  });
+
+  // --- background task notification -> one summary line + optional event block ---
+  md = md.replace(/<task-notification>([\s\S]*?)<\/task-notification>/gi, (_,body)=>{
+    const sum = (body.match(/<summary>\s*([\s\S]*?)\s*<\/summary>/i)||[])[1];
+    const evt = (body.match(/<event>\s*([\s\S]*?)\s*<\/event>/i)||[])[1];
+    let out = sum ? '\n**🔔 '+sum.trim()+'**\n' : '';
+    if (evt && evt.trim()) out += '```\n'+evt.trim()+'\n```\n';
+    return out || '';
+  });
+  // leftover task-notification internals (ids/paths/status) -> drop
+  md = md.replace(/<\/?(task-id|tool-use-id|output-file|status|summary|event)>/gi, '');
+
+  // --- injected reminders / hook output -> drop entirely ---
+  md = md.replace(/<(user-prompt-submit-hook|system-reminder)>[\s\S]*?<\/\1>/gi, '');
+
+  // --- leaked tool-call markup (<invoke>/<parameter>, with or without antml: prefix) ---
+  // These are raw tool-call XML that spilled into the transcript as literal text.
+  // Pull the command/useful param out as a code block, drop the scaffolding.
+  md = md.replace(/<(?:antml:)?invoke\b[^>]*>([\s\S]*?)<\/(?:antml:)?invoke>/gi, (_,inner)=>{
+    const cmd = (inner.match(/<(?:antml:)?parameter\s+name=["']?(?:command|script|content)["']?[^>]*>([\s\S]*?)<\/(?:antml:)?parameter>/i)||[])[1];
+    return cmd ? '\n```bash\n'+cmd.trim()+'\n```\n' : '';
+  });
+  // any stray invoke/parameter/function_calls tags left over -> strip the tag, keep inner text
+  md = md.replace(/<\/?(?:antml:)?(invoke|parameter|function_calls)\b[^>]*>/gi, '');
+
+  return md.replace(/\n{3,}/g,'\n\n').trim();
+}
+// Image attachments logged as text markers. The viewer is served over http, so a
+// file:// <img> can't auto-load (browser blocks it) and renders as a broken box.
+// Instead show a small "🖼 image" link — clicking it opens the file in a new tab
+// (a user-initiated file:// navigation is allowed). Bare "[Image #N]" has no path
+// -> drop to nothing (empty-turn filter / meta line handles it).
+function convertImageMarkers(md){
+  if (md.indexOf('[Image') === -1) return md;
+  md = md.replace(/\[Image:\s*source:\s*([^\]]+?\.(?:png|jpe?g|gif|webp|bmp|svg))\s*\]/gi, (_,p)=>{
+    const path = p.trim();
+    const name = path.split('/').pop();
+    return '[🖼 '+name+'](file://'+encodeURI(path)+')';
+  });
+  md = md.replace(/\[Image\s*#\d+\]/gi, '');   // bare placeholder, no file
+  return md;
+}
+function mdToHtml(md){ const s=escapeRawHtml(cleanTags(convertImageMarkers(md))); return window.marked ? marked.parse(s) : s; }
 function atBottom(){ return (scroller.scrollTop + scroller.clientHeight) >= (scroller.scrollHeight - 80); }
 
 // parse raw conversation md into turns. marker: <<<FAVIEW:role|ISO8601>>>
@@ -208,7 +290,9 @@ function parseTurns(md){
   if (cur){ cur.body = md.slice(last); if (cur.body.trim()) turns.push(cur); }
   // fallback: no markers at all (old archive) -> one block
   if (turns.length === 0 && md.trim()) turns.push({ role:'assistant', ts:'', body:md });
-  return turns;
+  // drop turns that are pure harness boilerplate (e.g. a lone caveat/reminder) —
+  // they clean down to nothing and would show as an empty bubble.
+  return turns.filter(t => cleanTags(convertImageMarkers(t.body)).trim() !== '');
 }
 
 // format ISO timestamp -> short local time (fa)
@@ -217,7 +301,7 @@ function fmtTime(iso){
   try {
     const d = new Date(iso);
     if (isNaN(d)) return '';
-    return d.toLocaleTimeString('fa-IR', { hour:'2-digit', minute:'2-digit' });
+    return d.toLocaleTimeString('en-US', { hour:'2-digit', minute:'2-digit' });
   } catch(e){ return ''; }
 }
 
@@ -225,9 +309,17 @@ function fmtTime(iso){
 function turnNode(t, isNew){
   const div = document.createElement('div');
   const time = fmtTime(t.ts);
+  // Claude Code status markers (e.g. "[Request interrupted by user]") aren't real
+  // messages — render them as a subtle centered meta line, not a full bubble.
+  if (/^\[.*\]$/.test(t.body.trim()) && t.body.trim().length < 80){
+    div.className = 'turn-meta';
+    div.textContent = t.body.trim().replace(/^\[|\]$/g,'');
+    if (isNew) div.classList.add('is-new');
+    return div;
+  }
   if (t.role === 'user'){
     div.className = 'turn-user';
-    div.innerHTML = '<div class="turn-head"><span class="turn-user-label">شما</span>'
+    div.innerHTML = '<div class="turn-head"><span class="turn-user-label">You</span>'
       + (time ? '<span class="turn-time">'+time+'</span>' : '') + '</div>' + mdToHtml(t.body);
   } else {
     div.className = 'turn-ai';
@@ -236,9 +328,83 @@ function turnNode(t, isNew){
   }
   if (isNew) div.classList.add('is-new');   // fade-in highlight for freshly arrived turns
   div.querySelectorAll('p,li,h1,h2,h3,h4,td,th,blockquote').forEach(el=>el.setAttribute('dir','auto'));
+  isolateLtrRuns(div);
   div.querySelectorAll('pre code').forEach(el=>el.classList.add('hljs'));
+  linkFilePaths(div);
+  div.querySelectorAll('.md img').forEach(img=>{
+    img.loading = 'lazy';
+    img.onclick = ()=> img.classList.toggle('zoomed');
+    img.onerror = ()=>{ img.replaceWith(Object.assign(document.createElement('span'),
+      {className:'turn-meta', textContent:'🖼 image not found', style:'display:block'})); };
+  });
   enhanceCodeBlocks(div);
   return div;
+}
+
+// In RTL text, runs of latin/digits (prices, "kie.ai", "2,800 تومان", ~~strikethrough~~)
+// get reordered wrong by the bidi algo because neutral chars (. , = * -) between them
+// aren't isolated. Wrap each LTR/number run in <bdi> so it stays one visual unit.
+// Persian digits ۰-۹ (٠-٩) are treated as part of a number run too.
+// A run may grab leading brackets/quotes and trailing brackets/quotes/punctuation
+// so paren groups like "(Error 429 (Too Many Requests))." stay one LTR unit and
+// don't mirror-flip against the surrounding RTL text.
+const LTR_RUN = /[([{"']*[A-Za-z0-9٠-٩۰-۹](?:[A-Za-z0-9٠-٩۰-۹ .,:;=+\-*/%#@!?()[\]{}"'~،٫٬]*[A-Za-z0-9٠-٩۰-۹])?[)\]}"'.,;:!?]*/g;
+// Inline-code file paths (e.g. the arg of a Read/Edit tool line) -> clickable
+// links that open the file in a new tab via file://. A trailing :line[:col] is
+// kept in the label but dropped from the href (browsers can't deep-link a line).
+const FILE_PATH = /^(~|\/)[^\s]+\.[A-Za-z0-9]{1,8}(:\d+(:\d+)?)?$/;
+function linkFilePaths(root){
+  const home = 'file:///Users/hamed';   // ~ expansion for this machine
+  root.querySelectorAll('.md :not(pre) > code').forEach(code=>{
+    const txt = (code.textContent||'').trim();
+    if (!FILE_PATH.test(txt)) return;
+    const path = txt.replace(/:\d+(:\d+)?$/,'');          // strip :line:col
+    const href = path.startsWith('~')
+      ? home + encodeURI(path.slice(1)).replace(/#/g,'%23')
+      : 'file://' + encodeURI(path).replace(/#/g,'%23');
+    const a = document.createElement('a');
+    a.href = href; a.target = '_blank'; a.rel = 'noopener';
+    a.className = 'filelink';
+    a.appendChild(code.cloneNode(true));
+    code.replaceWith(a);
+  });
+}
+// A bracketed group that mixes scripts, e.g. "(سند memory + ۱۳-۱۰)". A pure-LTR
+// group is already handled by LTR_RUN; this catches the mixed case where the
+// brackets themselves mirror-flip against the outer RTL text. Wrapping the whole
+// group (brackets included) in a plain <bdi> isolates it so the parens stay put
+// while the inside keeps its own natural direction.
+const PAREN_GROUP = /[([{][^()[\]{}]*[)\]}]/g;
+// walk text nodes, apply a regex, wrap each match in a <bdi> (optionally dir)
+function wrapRuns(root, re, dir){
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(n){
+      if (n.parentElement && n.parentElement.closest('pre,code,script,style,bdi')) return NodeFilter.FILTER_REJECT;
+      re.lastIndex = 0;
+      return re.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    }
+  });
+  const targets = [];
+  let n; while ((n = walker.nextNode())) targets.push(n);
+  targets.forEach(node=>{
+    const frag = document.createDocumentFragment();
+    let last = 0; const s = node.nodeValue; re.lastIndex = 0; let m;
+    while ((m = re.exec(s)) !== null){
+      if (!m[0]){ re.lastIndex++; continue; }
+      if (m.index > last) frag.appendChild(document.createTextNode(s.slice(last, m.index)));
+      const b = document.createElement('bdi');
+      if (dir) b.setAttribute('dir', dir);
+      b.textContent = m[0];
+      frag.appendChild(b);
+      last = m.index + m[0].length;
+    }
+    if (last < s.length) frag.appendChild(document.createTextNode(s.slice(last)));
+    node.parentNode.replaceChild(frag, node);
+  });
+}
+function isolateLtrRuns(root){
+  wrapRuns(root, PAREN_GROUP);   // first: isolate bracket groups (keeps () from flipping)
+  wrapRuns(root, LTR_RUN);       // then: isolate latin/number runs (incl. runs left outside groups)
 }
 
 // wrap each <pre><code> in a claudecodeui-style card: header (language + copy)
@@ -252,20 +418,20 @@ function enhanceCodeBlocks(root){
     const head = document.createElement('div'); head.className='codehead';
     const nlines = (code.innerText.match(/\n/g)||[]).length + 1;
     const label = document.createElement('span'); label.className='lang';
-    label.textContent = lang + ' · ' + nlines + ' خط';
+    label.textContent = lang + ' · ' + nlines + ' lines';
     label.style.cursor='pointer';
     const btn = document.createElement('button'); btn.className='copy';
-    btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> کپی';
+    btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy';
     btn.onclick = ()=>{
       navigator.clipboard.writeText(code.innerText).then(()=>{
-        btn.classList.add('done'); btn.innerHTML = '✓ کپی شد';
-        setTimeout(()=>{ btn.classList.remove('done'); btn.innerHTML='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> کپی'; }, 1500);
+        btn.classList.add('done'); btn.innerHTML = '✓ Copied';
+        setTimeout(()=>{ btn.classList.remove('done'); btn.innerHTML='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy'; }, 1500);
       });
     };
     // mode indicator chevron (shows current state)
     const chev = document.createElement('span'); chev.className='mode-ind';
     label.textContent = '';                       // rebuild label with chevron + text
-    const ltxt = document.createElement('span'); ltxt.textContent = lang + ' · ' + nlines + ' خط';
+    const ltxt = document.createElement('span'); ltxt.textContent = lang + ' · ' + nlines + ' lines';
     label.appendChild(chev); label.appendChild(ltxt);
 
     head.appendChild(label); head.appendChild(btn);
@@ -278,7 +444,7 @@ function enhanceCodeBlocks(root){
     //   2 full       — all changed lines, no height cap
     // click copy button never toggles. default mode from config.collapse_code.
     const MODES = ['collapsed','window','full'];
-    const HINT  = { collapsed:'باز کردن', window:'همه خطوط', full:'بستن' };
+    const HINT  = { collapsed:'Expand', window:'All lines', full:'Collapse' };
     let mode = CFG.collapse_code ? 0 : 1;          // default collapsed if config says so
     const apply = ()=>{
       wrap.classList.remove('collapsed','mode-window','mode-full');
@@ -304,6 +470,7 @@ function enhanceCodeBlocks(root){
 function renderWindow(sid, keepScroll, newCount){
   const c = cache[sid]; if (!c) return;
   const prevBottom = autoScroll && atBottom();
+  const prevTop = scroller.scrollTop;                 // remember where user was
   turnsEl.innerHTML = '';
   const start = Math.max(0, c.turns.length - c.shown);
   const firstNew = c.turns.length - (newCount || 0);
@@ -312,7 +479,11 @@ function renderWindow(sid, keepScroll, newCount){
   }
   olderWrap.classList.toggle('hidden', start === 0);
   olderWrap.classList.toggle('flex', start > 0);
-  if (keepScroll === 'bottom' || prevBottom) scroller.scrollTop = scroller.scrollHeight;
+  if (keepScroll === 'bottom' || prevBottom){
+    scroller.scrollTop = scroller.scrollHeight;
+    requestAnimationFrame(()=>{ scroller.scrollTop = scroller.scrollHeight; });  // re-pin after late reflow (hljs/fonts)
+  }
+  else if (keepScroll !== 'keep') scroller.scrollTop = prevTop;   // not following -> stay put, don't snap to top
 }
 
 function switchTo(sid){
@@ -340,8 +511,8 @@ function buildTabs(){
   });
   // status bar: active session's tokens
   const cur = sessions.find(s=>s.sid===current);
-  const curTok = cur ? ' · '+fmtTok(cur.tok)+' توکن' : '';
-  document.getElementById('meta').textContent = sessions.length + ' نشست فعال' + curTok;
+  const curTok = cur ? ' · '+fmtTok(cur.tok)+' tokens' : '';
+  document.getElementById('meta').textContent = sessions.length + ' active sessions' + curTok;
 }
 
 // compact token formatter: 11390 -> 11.4k, 2100000 -> 2.1M
@@ -445,18 +616,25 @@ function paintLock(){
   i.innerHTML = lockSvg(autoScroll);
   b.className = 'w-11 h-11 rounded-full grid place-items-center border shadow-lg shadow-black/40 transition active:scale-95 '
     + (autoScroll ? 'bg-[#1f6feb] border-[#1f6feb] text-white' : 'bg-[#21262d] border-[#30363d] text-[#8b949e] hover:text-[#e6edf3]');
-  b.title = autoScroll ? 'اسکرول خودکار قفل (دنبال می‌کند) — کلیک = آزاد' : 'اسکرول آزاد — کلیک = قفل روی جدیدترین';
+  b.title = autoScroll ? 'Auto-scroll locked (following) — click = unlock' : 'Scroll free — click = lock to latest';
 }
-// ---- persist settings in cookie ----
+// ---- persist settings (localStorage; cookie fallback) ----
+// cookies silently DIE on file:// in Chrome -> use localStorage, which works.
 function saveSettings(){
-  const s = { autoNav, autoScroll, fontSize };
-  document.cookie = 'faview=' + encodeURIComponent(JSON.stringify(s)) + ';path=/;max-age=31536000';
+  const s = JSON.stringify({ autoNav, autoScroll, fontSize });
+  try { localStorage.setItem('faview', s); } catch(e){}
+  try { document.cookie = 'faview=' + encodeURIComponent(s) + ';path=/;max-age=31536000'; } catch(e){}
 }
 function loadSettings(){
-  const m = document.cookie.match(/(?:^|;\s*)faview=([^;]*)/);
-  if (!m) return;
+  let raw = null;
+  try { raw = localStorage.getItem('faview'); } catch(e){}
+  if (!raw){
+    const m = document.cookie.match(/(?:^|;\s*)faview=([^;]*)/);
+    if (m) raw = decodeURIComponent(m[1]);
+  }
+  if (!raw) return;
   try {
-    const s = JSON.parse(decodeURIComponent(m[1]));
+    const s = JSON.parse(raw);
     if (typeof s.autoNav === 'boolean') autoNav = s.autoNav;
     if (typeof s.autoScroll === 'boolean') autoScroll = s.autoScroll;
     if (typeof s.fontSize === 'number') fontSize = s.fontSize;
@@ -469,7 +647,7 @@ function applyFont(){
 
 function initControls(){
   const bNav=document.getElementById('btnNav');
-  const setNav=()=> bNav.innerHTML = 'پیگیری خودکار: <b class="'+(autoNav?'text-[#3fb950]':'text-[#8b949e]')+'">'+(autoNav?'روشن':'خاموش')+'</b>';
+  const setNav=()=> bNav.innerHTML = 'Auto-follow: <b class="'+(autoNav?'text-[#3fb950]':'text-[#8b949e]')+'">'+(autoNav?'On':'Off')+'</b>';
   bNav.onclick=()=>{ autoNav=!autoNav; if(autoNav) userPicked=false; setNav(); saveSettings(); };
   setNav();
 
