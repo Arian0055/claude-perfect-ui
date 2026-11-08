@@ -244,15 +244,31 @@ function cleanTags(md){
   // --- injected reminders / hook output -> drop entirely ---
   md = md.replace(/<(user-prompt-submit-hook|system-reminder)>[\s\S]*?<\/\1>/gi, '');
 
-  // --- leaked tool-call markup (<invoke>/<parameter>, with or without antml: prefix) ---
-  // These are raw tool-call XML that spilled into the transcript as literal text.
-  // Pull the command/useful param out as a code block, drop the scaffolding.
-  md = md.replace(/<(?:antml:)?invoke\b[^>]*>([\s\S]*?)<\/(?:antml:)?invoke>/gi, (_,inner)=>{
-    const cmd = (inner.match(/<(?:antml:)?parameter\s+name=["']?(?:command|script|content)["']?[^>]*>([\s\S]*?)<\/(?:antml:)?parameter>/i)||[])[1];
-    return cmd ? '\n```bash\n'+cmd.trim()+'\n```\n' : '';
-  });
-  // any stray invoke/parameter/function_calls tags left over -> strip the tag, keep inner text
-  md = md.replace(/<\/?(?:antml:)?(invoke|parameter|function_calls)\b[^>]*>/gi, '');
+  // --- leaked tool-call markup (<invoke>/<parameter>, with or without antml:) ---
+  // Raw tool-call XML that spilled into the transcript as literal text. It arrives
+  // JSON-encoded, so quotes are often backslash-escaped (name=\"Bash\") and many
+  // blocks are TRUNCATED (an <invoke> with no closing tag). Normalise escapes
+  // first, then pull the useful param out as a code block and drop the rest.
+  if (/<\/?(?:antml:)?(?:invoke|parameter|function_calls)\b/i.test(md)){
+    md = md.replace(/\\"/g,'"');   // un-escape JSON-leaked quotes so attrs parse
+
+    // closed invoke block -> keep its command/script/content param as a code block
+    md = md.replace(/<(?:antml:)?invoke\b[^>]*>([\s\S]*?)<\/(?:antml:)?invoke>/gi, (_,inner)=>{
+      const cmd = (inner.match(/<(?:antml:)?parameter\s+name="?(?:command|script|content)"?[^>]*>([\s\S]*?)<\/(?:antml:)?parameter>/i)||[])[1];
+      return cmd ? '\n```bash\n'+cmd.trim()+'\n```\n' : '';
+    });
+    // unclosed/truncated invoke -> try to salvage its first param, else drop to EOL-run.
+    md = md.replace(/<(?:antml:)?invoke\b[^>]*>([\s\S]*?)(?=<(?:antml:)?invoke\b|\n\s*\n|$)/gi, (_,inner)=>{
+      const cmd = (inner.match(/<(?:antml:)?parameter\s+name="?(?:command|script|content)"?[^>]*>([\s\S]*?)(?:<\/(?:antml:)?parameter>|$)/i)||[])[1];
+      return cmd ? '\n```bash\n'+cmd.trim()+'\n```\n' : '';
+    });
+    // strip any remaining tags, leftover param scaffolding, and stray """ delimiters
+    md = md.replace(/<\/?(?:antml:)?(?:invoke|parameter|function_calls)\b[^>]*>/gi, '');
+    md = md.replace(/<\/?(?:antml:)?(?:invoke|parameter|function_calls)\b[^>\n]*/gi, '');
+    md = md.replace(/^\s*"""\s*$/gm, '');
+    // drop a dangling "call"/"court" label left on its own line before a (now-gone) block
+    md = md.replace(/^\s*(call|court)\s*$/gim, '');
+  }
 
   return md.replace(/\n{3,}/g,'\n\n').trim();
 }
