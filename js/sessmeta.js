@@ -181,6 +181,18 @@ const TabActions = (() => {
       toast(tr('Compacting… the summary appears when it is done')); return true;
     } catch (e){ toast(tr('Could not compact')); return false; }
   }
-  return { close, rename, toast, archive, askDelete, leave, launch, clone, compact };
+  // restart Claude Code in the session's terminal tab (quit + `claude --resume <sid>`):
+  // settings, hooks, skills, MCP servers and CLAUDE.md load fresh, history stays
+  async function reload(sid){
+    try {
+      const r = await fetch('/reload', { method:'POST', headers:{ 'Content-Type':'application/json', 'X-Viewer-Token':(await token()) || '' }, body: JSON.stringify({ sid }) });
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 409) { toast(tr('Claude is working — reload when it is done')); return false; }
+      if (!r.ok || !j.ok){ toast(tr('Could not reload') + (j.error ? ': ' + j.error : '')); return false; }
+      toast(tr(j.how === 'background' ? 'Not running in a terminal — the next prompt starts fresh anyway' : 'Reloading… the session restarts in its terminal tab'));
+      return true;
+    } catch (e){ toast(tr('Could not reload')); return false; }
+  }
+  return { close, rename, toast, archive, askDelete, leave, launch, clone, compact, reload };
 })();
 window.TabActions = TabActions;

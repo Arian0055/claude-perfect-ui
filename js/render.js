@@ -339,6 +339,7 @@ function buildTabs(){
       +(!inGroup&&!nick&&s.title?'<span class="ttl">'+esc(s.title)+'</span>':'')
       +(s.nag?'<span class="abadge">'+(s.nrun?'<span class="dot run"></span>':'')+'<bdi>'+esc(tr(s.nag+' agent'+(s.nag>1?'s':'')))+'</bdi></span>':'')
       +(s.tok?'<span class="tok">'+fmtTok(s.tok)+'</span>':'');
+    el.title=main+(!inGroup&&!nick&&s.title&&s.title!==main?' — '+s.title:'');   // full name when cut with …
     el.dataset.sid=s.sid; if (SB) SB.row(el, s, inGroup, unr(s));
     if (window.TabActions){   // × close (hide; comes back on new activity), middle-click, double-click = rename
       const x=document.createElement('span'); x.className='tclose'; x.setAttribute('role','button'); x.tabIndex=-1;

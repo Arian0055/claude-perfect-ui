@@ -6,6 +6,7 @@ const RERENDER=new Set(['groupTools','collapseCode','expandReports','pageSize','
 const RETABS=new Set(['groupTabs','lang']);
 function saveSettings(){ const o={}; Object.keys(DEFAULTS).forEach(k=>o[k]=Store.get(k)); try{ localStorage.setItem('faview', JSON.stringify(o)); }catch(e){} }
 function loadSettings(){ try{ const s=JSON.parse(localStorage.getItem('faview')||'null'); if(!s) return;
+  if (!localStorage.getItem('faview-wide2')){ delete s.wide; localStorage.setItem('faview-wide2','1'); }   // once: wide became the default
   Object.keys(DEFAULTS).forEach(k=>{ if (s[k]!==undefined && typeof s[k]===typeof DEFAULTS[k]) Store.set(k,s[k]); }); }catch(e){} }
 function setOpt(k,v){ Store.set(k,v); }
 function resetSettings(){ Object.entries(DEFAULTS).forEach(([k,v])=>Store.set(k,v)); flash(tr('Settings reset')); }

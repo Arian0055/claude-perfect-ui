@@ -60,19 +60,47 @@ const TabMeta = (() => {
     rename:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
     pin:'<path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V17h14v-1.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
     terminal:'<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>',
+    reload:'<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
     clone:'<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/>',
     close:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
     archive:'<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
     md:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/>',
     html:'<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
+    export:'<path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M20 15v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-4"/>',
     trash:'<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
   };
   const item = (txt, fn, cls, icon) => {
     const b = el('button', 'tm-i' + (cls ? ' ' + cls : '')); b.setAttribute('role', 'menuitem');
     if (icon && ICONS[icon]) b.innerHTML = '<svg class="tm-ic" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[icon] + '</svg>';
-    b.appendChild(el('span', null, tr(txt)));
+    const loc = tr(txt);
+    if (loc !== txt && typeof lang !== 'undefined' && lang !== 'en'){   // non-English UI: small English name under the label
+      const w = el('span', 'tm-lb'); w.appendChild(el('span', null, loc));
+      const en = el('span', 'tm-en', txt); en.dir = 'ltr'; w.appendChild(en); b.appendChild(w);
+    } else b.appendChild(el('span', null, loc));
     b.onclick = () => { closeMenu(); fn(); }; return b;
   };
+  // an item that opens a side panel (hover, click, or → / ← keys)
+  function submenu(txt, icon, kids){
+    const w = el('div', 'tm-subw');
+    const b = item(txt, () => {}, 'tm-has-sub', icon);
+    b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false');
+    const chev = el('span', 'tm-chev'); chev.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>'; b.appendChild(chev);
+    const sub = el('div', 'tm-sub'); sub.setAttribute('role', 'menu'); kids.forEach(k => sub.appendChild(k));
+    let t = 0;
+    const show = () => {
+      clearTimeout(t); w.classList.add('open'); b.setAttribute('aria-expanded', 'true');
+      // open toward the side with room (flip near the screen edge)
+      w.classList.remove('flip'); const r = sub.getBoundingClientRect();
+      if (r.right > innerWidth - 4 || r.left < 4) w.classList.add('flip');
+      const r2 = sub.getBoundingClientRect(); if (r2.bottom > innerHeight - 8) sub.style.top = (parseFloat(getComputedStyle(sub).top) - (r2.bottom - innerHeight + 8)) + 'px';
+    };
+    const hide = () => { t = setTimeout(() => { w.classList.remove('open'); b.setAttribute('aria-expanded', 'false'); sub.style.top = ''; }, 120); };
+    b.onclick = e => { e.stopPropagation(); w.classList.contains('open') ? hide() : (show(), sub.querySelector('.tm-i') && sub.querySelector('.tm-i').focus()); };
+    w.onmouseenter = show; w.onmouseleave = hide;
+    b.onkeydown = e => { const fwd = (menu && menu.dir === 'rtl') ? 'ArrowLeft' : 'ArrowRight'; if (e.key === fwd || e.key === 'Enter'){ e.preventDefault(); show(); sub.querySelector('.tm-i').focus(); } };
+    sub.onkeydown = e => { const back = (menu && menu.dir === 'rtl') ? 'ArrowRight' : 'ArrowLeft'; if (e.key === back){ e.preventDefault(); clearTimeout(t); w.classList.remove('open'); b.focus(); } };
+    w.appendChild(b); w.appendChild(sub); return w;
+  }
   function swatches(cur, pick, allowNone){
     const row = el('div', 'tm-sw'); row.setAttribute('role', 'group'); row.setAttribute('aria-label', tr('Color'));
     if (allowNone){ const b = el('button', 'sw none' + (!cur ? ' on' : '')); b.title = tr('No color'); b.setAttribute('aria-label', tr('No color')); b.onclick = () => { closeMenu(); pick(null); }; row.appendChild(b); }
@@ -100,6 +128,7 @@ const TabMeta = (() => {
       if (TA && TA.launch){
         const r0 = (typeof sessions !== 'undefined' ? sessions : []).find(s => s.sid === sid);
         if (r0 && !r0.open) m.appendChild(item('Open in terminal', () => TA.launch(sid), null, 'terminal'));
+        if (TA.reload) m.appendChild(item('Reload session', () => TA.reload(sid), null, 'reload'));
         m.appendChild(item('Clone session', () => TA.clone(sid), null, 'clone'));
         if (TA.compact) m.appendChild(item('Compact conversation', () => TA.compact(sid), null, 'compact'));
       }
@@ -107,8 +136,10 @@ const TabMeta = (() => {
       if (TA) m.appendChild(item('Archive', () => TA.archive(sid, true), null, 'archive'));
       if (EX){
         m.appendChild(el('div', 'tm-sep'));
-        m.appendChild(item('Export as Markdown', () => EX.run(sid, 'md'), null, 'md'));
-        m.appendChild(item('Export as HTML', () => EX.run(sid, 'html'), null, 'html'));
+        m.appendChild(submenu('Export', 'export', [
+          item('Markdown (.md)', () => EX.run(sid, 'md'), null, 'md'),
+          item('HTML (.html)', () => EX.run(sid, 'html'), null, 'html'),
+        ]));
       }
       const row = (typeof sessions !== 'undefined' ? sessions : []).find(s => s.sid === sid);
       if (TA && TA.askDelete && row && !row.open){

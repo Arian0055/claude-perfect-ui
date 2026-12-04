@@ -23,7 +23,7 @@ const Store = (() => {
 })();
 
 // settings: saved in localStorage 'faview'
-const DEFAULTS = { autoScroll:true, showTools:true, wide:false, fontSize:17, showTok:true, showTime:true, showSys:true,
+const DEFAULTS = { autoScroll:true, showTools:true, wide:true, fontSize:17, showTok:true, showTime:true, showSys:true,
   groupTools:true, autoHide:true, collapseCode:true, expandReports:false, lineH:'normal', groupTabs:true, pageSize:10, lang:'en',
   sound:false, soundVol:'med', soundDone:true, soundAsk:true, soundWhen:'always', notify:false, notifyAway:true, tabsPos:'side', theme:'system' };
 Object.entries(DEFAULTS).forEach(([k, d]) => Store.define(k, d));

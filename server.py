@@ -940,13 +940,82 @@ def shell_proxy_env():
     return env
 
 
+BG_QUEUE = {}   # sid -> [(text, paths)] waiting for the running background turn to end
+_BG_LOCK = threading.Lock()
+
+
 def run_background(sid, text, paths):
     """Send a prompt to a session that has no open terminal: run `claude -p --resume`
     hidden. It writes to the same transcript, so the viewer shows the reply live.
-    Works without iTerm, on Linux and Windows. Returns (ok, error)."""
-    old = BG_PROCS.get(sid)
-    if old and old.poll() is None:
-        return False, "bg_busy"
+    Still answering? The prompt waits in BG_QUEUE and is sent when the turn ends
+    (like typing ahead in the terminal). Returns (ok, error_or_"queued")."""
+    with _BG_LOCK:
+        old = BG_PROCS.get(sid)
+        if (old and old.poll() is None) or BG_QUEUE.get(sid):
+            if len(BG_QUEUE.setdefault(sid, [])) >= 20:
+                return False, "queue_full"
+            BG_QUEUE[sid].append((text, paths))
+            return True, "queued"
+        return _start_bg(sid, text, paths)
+
+
+def bg_queue(sid):
+    """Prompts still waiting for a background session (short previews)."""
+    with _BG_LOCK:
+        return [{"text": t[:200], "images": len(p)} for t, p in BG_QUEUE.get(sid, [])]
+
+
+def bg_unqueue(sid, idx):
+    with _BG_LOCK:
+        q = BG_QUEUE.get(sid) or []
+        if 0 <= idx < len(q):
+            q.pop(idx); return True
+    return False
+
+
+def bg_sendnow(sid, idx):
+    """Move a queued prompt to the front and stop the running turn (like Esc in the
+    terminal); _bg_after then sends it at once."""
+    import signal
+    with _BG_LOCK:
+        q = BG_QUEUE.get(sid) or []
+        if not (0 <= idx < len(q)):
+            return False
+        q.insert(0, q.pop(idx))
+        proc = BG_PROCS.get(sid)
+        if not proc or proc.poll() is not None:      # nothing running: send it now
+            text, paths = q.pop(0)
+            return _start_bg(sid, text, paths)[0]
+    try:
+        os.killpg(proc.pid, signal.SIGINT) if os.name != "nt" else proc.terminate()
+    except OSError:
+        pass
+    def force():                                      # still alive after 4s: stop it for real
+        time.sleep(4)
+        if proc.poll() is None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+    threading.Thread(target=force, daemon=True).start()
+    return True
+
+
+def _bg_after(sid, proc):
+    """Wait for one background turn, then send the next queued prompt."""
+    proc.wait()
+    with _BG_LOCK:
+        if BG_PROCS.get(sid) is not proc:
+            return
+        q = BG_QUEUE.get(sid) or []
+        while q:
+            text, paths = q.pop(0)
+            ok, _ = _start_bg(sid, text, paths)
+            if ok:
+                return
+
+
+def _start_bg(sid, text, paths):
     cwd = session_cwd(sid)
     if not cwd:
         return False, "no_terminal"
@@ -967,10 +1036,12 @@ def run_background(sid, text, paths):
     kw = {"creationflags": 0x08000000} if os.name == "nt" else {"start_new_session": True}  # no console window
     try:
         log = open(os.path.join(logdir, sid + ".log"), "ab")
-        BG_PROCS[sid] = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-                                         stdout=log, stderr=log, **kw)
+        proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                stdout=log, stderr=log, **kw)
     except Exception as e:
         return False, "start: " + str(e)[:120]
+    BG_PROCS[sid] = proc
+    threading.Thread(target=_bg_after, args=(sid, proc), daemon=True).start()
     return True, None
 
 
@@ -1017,6 +1088,76 @@ def launch(cwd, sid, bg=False, fork=False):
     if r.returncode != 0 or out != "ok":
         return False, (r.stderr or out or "failed").strip()[:200]
     return True, "focused" if tty else ("cloned" if fork else ("resumed" if sid else "started"))
+
+
+# Types one line + Enter into the iTerm2 session on a tty (the shell, after claude quit).
+TYPE_SCRIPT = """
+on run argv
+  set theTty to item 1 of argv
+  set theText to item 2 of argv
+  if application "iTerm2" is not running then return "notfound"
+  tell application "iTerm2"
+    repeat with w in windows
+      repeat with t in tabs of w
+        repeat with s in sessions of t
+          if tty of s is theTty then
+            tell s to write text theText
+            return "ok"
+          end if
+        end repeat
+      end repeat
+    end repeat
+  end tell
+  return "notfound"
+end run
+"""
+
+
+def reload_session(sid):
+    """Restart Claude Code for a session in its own terminal tab: quit it, then run
+    `claude --resume <sid>` in the same tab, so settings, hooks, skills, MCP servers and
+    CLAUDE.md load fresh with the full history. Returns (http code, result dict)."""
+    import shlex, signal, time
+    if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", sid or ""):
+        return 400, {"error": "bad session"}
+    cwd = session_cwd(sid)
+    if not cwd:
+        return 404, {"error": "not found"}
+    pid, tty = _live_sessions().get(sid), session_tty(sid)
+    if not (pid and tty):
+        # no terminal: every background prompt already starts a fresh `claude -p`
+        return 200, {"ok": True, "how": "background"}
+    if _index_rows().get(sid, {}).get("busy"):
+        return 409, {"error": "busy"}
+    os.kill(pid, signal.SIGTERM)
+    for i in range(60):                                   # up to 6 s for a clean exit
+        time.sleep(0.1)
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            break
+    else:
+        try:
+            os.kill(pid, signal.SIGKILL); time.sleep(0.5)
+        except OSError:
+            pass
+    time.sleep(0.4)                                       # let the shell print its prompt
+    cmd = "cd " + shlex.quote(cwd) + " && claude --resume " + sid
+    try:
+        r = subprocess.run(["osascript", "-", tty, cmd], input=TYPE_SCRIPT, capture_output=True, text=True, timeout=15)
+        out = (r.stdout or "").strip()
+    except Exception:
+        out = ""
+    if out == "ok":
+        return 200, {"ok": True, "how": "reloaded"}
+    # the tab closed with claude (started as the tab's command): open a new one instead
+    try:
+        r = subprocess.run(["osascript", "-", "newbg", cmd], input=LAUNCH_SCRIPT, capture_output=True, text=True, timeout=15)
+        if (r.stdout or "").strip() == "ok":
+            return 200, {"ok": True, "how": "reopened"}
+    except Exception:
+        pass
+    return 500, {"error": "could not restart"}
 
 
 # ---------- permission prompts: read the iTerm2 screen, answer with one key ----------
@@ -1630,6 +1771,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"items": list_commands(parse_qs(u.query).get("sid", [""])[0])})
         if u.path == "/models":
             return self.send_json(list_models(parse_qs(u.query).get("sid", [""])[0]))
+        if u.path == "/queue":
+            return self.send_json({"items": bg_queue(parse_qs(u.query).get("sid", [""])[0])})
         if u.path == "/token":
             return self.send_json({"token": TOKEN})
         if u.path == "/open-apps":
@@ -1641,7 +1784,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         if self.headers.get("Host", "") not in ALLOWED_HOSTS:
             return self.send_error(403, "bad host")
-        if urlparse(self.path).path not in ("/prompt", "/launch", "/answer", "/delete-session", "/open", "/clone"):
+        if urlparse(self.path).path not in ("/prompt", "/launch", "/answer", "/delete-session", "/open", "/clone", "/reload"):
             return self.send_error(404, "not found")
         if not secrets.compare_digest(self.headers.get("X-Viewer-Token", ""), TOKEN):
             return self.send_json({"error": "bad token"}, 403)
@@ -1652,6 +1795,12 @@ class Handler(SimpleHTTPRequestHandler):
             body = json.loads(self.rfile.read(n) or b"{}")
         except Exception:
             return self.send_json({"error": "bad request"}, 400)
+        if urlparse(self.path).path == "/reload":
+            try:
+                code, res = reload_session(str(body.get("sid", "")))
+            except Exception as e:
+                code, res = 500, {"error": str(e)[:200]}
+            return self.send_json(res, code)
         if urlparse(self.path).path == "/clone":
             try:
                 code, res = clone_session(str(body.get("sid", "")))
@@ -1675,6 +1824,12 @@ class Handler(SimpleHTTPRequestHandler):
                                               str(body.get("sig", "")), body.get("text") or "",
                                               str(body.get("op") or ""), body.get("index") or 0, body.get("note") or "")
             return self.send_json({"ok": True} if ok else {"error": err}, code)
+        if body.get("sendnow") is not None:
+            ok = bg_sendnow(str(body.get("sid", "")), int(body.get("sendnow") or 0))
+            return self.send_json({"ok": ok, "items": bg_queue(str(body.get("sid", "")))})
+        if body.get("unqueue") is not None:
+            ok = bg_unqueue(str(body.get("sid", "")), int(body.get("unqueue") or 0))
+            return self.send_json({"ok": ok, "items": bg_queue(str(body.get("sid", "")))})
         sid, text = str(body.get("sid", "")), clean_prompt(str(body.get("text", "")))
         try:
             paths = save_images(body.get("images") or [])
@@ -1686,6 +1841,8 @@ class Handler(SimpleHTTPRequestHandler):
         if not tty or sys.platform != "darwin":
             # no open terminal (tab closed, no iTerm, Linux, Windows): run it in the background
             ok, err = run_background(sid, text, paths)
+            if ok and err == "queued":
+                return self.send_json({"ok": True, "background": True, "queued": len(bg_queue(sid))})
             return self.send_json({"ok": True, "background": True} if ok else {"error": err}, 200 if ok else 409)
         if not iterm_installed():
             return self.send_json({"error": "open_elsewhere"}, 409)

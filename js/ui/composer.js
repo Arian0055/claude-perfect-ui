@@ -187,6 +187,7 @@ export function Composer(){
   const [text, setText] = useState('');
   const [imgs, setImgs] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [queue, setQueue] = useState([]);       // prompts waiting for a background turn to end (server-side queue)
   const [msg, setMsg] = useState({ text: HINT, kind: '' });
   const [data, setData] = useState({ cmds: [], hist: [], st: 'loading' });
   const [slow, setSlow] = useState(false);       // commands still loading after 2s: swap skeleton rows for text
@@ -194,11 +195,11 @@ export function Composer(){
   const [menu, setMenu] = useState('');          // '', 'model', 'effort'
   const [drag, setDrag] = useState(false);
   const [noSlash, setNoSlash] = useState(false); // Esc hides the menu until text changes
-  const ta = useRef(null), box = useRef(null), file = useRef(null), sidRef = useRef(null), msgT = useRef(0), histI = useRef(-1);
+  const ta = useRef(null), box = useRef(null), file = useRef(null), sidRef = useRef(null), msgT = useRef(0), histI = useRef(-1), escAt = useRef(0), cleared = useRef('');
 
   useEffect(() => {
     if (sidRef.current) draftSet(sidRef.current, ta.current ? ta.current.value : '');
-    sidRef.current = current; setText(current ? draftGet(current) : ''); setImgs([]); setMsg({ text: HINT, kind: '' }); histI.current = -1;
+    sidRef.current = current; cleared.current = ''; setText(current ? draftGet(current) : ''); setImgs([]); setMsg({ text: HINT, kind: '' }); histI.current = -1;
     if (current) loadCmds(current);
   }, [current]);
   // fetch (or refetch) the command list; the copy makes Preact re-render when the shared memo entry changes
@@ -210,11 +211,27 @@ export function Composer(){
     if (data.st !== 'loading'){ setSlow(false); return; }
     const id = setTimeout(() => setSlow(true), 2000); return () => clearTimeout(id);
   }, [data.st, current]);
+  // waiting prompts: poll while any are queued (the server sends them one by one)
+  const loadQueue = async sid => { try { const j = await (await fetch('/queue?sid=' + encodeURIComponent(sid))).json(); if (sid === current) setQueue(j.items || []); } catch (e) {} };
+  useEffect(() => { setQueue([]); if (current) loadQueue(current); }, [current]);
+  useEffect(() => {
+    if (!queue.length || !current) return;
+    const id = setInterval(() => loadQueue(current), 2000); return () => clearInterval(id);
+  }, [queue.length, current]);
+  async function unqueue(i, now){
+    try {
+      const r = await fetch('/prompt', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Viewer-Token': (await getToken()) || '' }, body: JSON.stringify(now ? { sid: current, sendnow: i } : { sid: current, unqueue: i }) });
+      if (now) status('Stopping the current answer and sending this now…', 'warn');
+      const j = await r.json(); setQueue(j.items || []);
+    } catch (e) {}
+  }
   // grow with the text so every line is visible; scroll only past 70% of the window
   useLayoutEffect(() => {
     const el = ta.current; if (!el) return;
     const fit = () => { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight + 2, innerHeight * 0.7) + 'px'; };
-    fit(); addEventListener('resize', fit); return () => removeEventListener('resize', fit);
+    fit(); addEventListener('resize', fit);
+    let w = el.clientWidth; const ro = new ResizeObserver(() => { if (el.clientWidth !== w){ w = el.clientWidth; fit(); } }); ro.observe(el);   // width change = new line breaks
+    return () => { removeEventListener('resize', fit); ro.disconnect(); };
   }, [text, current]);
   useLayoutEffect(() => {
     const el = box.current, set = () => document.documentElement.style.setProperty('--cmp-h', el ? el.offsetHeight + 'px' : '0px');
@@ -279,7 +296,8 @@ export function Composer(){
       if (r.ok && j.ok){
         if (raw === undefined){ setText(''); setImgs([]); draftSet(sid, ''); }
         if (body && memo[sid]) memo[sid].hist = [body, ...memo[sid].hist.filter(h => h !== body)];
-        status(j.background ? 'Sent ✓ — running in the background' : 'Sent ✓', 'ok'); window.playSound && window.playSound('sent'); goLatest(); setBusy(false); return true;
+        if (j.queued) loadQueue(sid);
+        status(j.queued ? 'Queued — it is sent when Claude finishes the current answer' : j.background ? 'Sent ✓ — running in the background' : 'Sent ✓', 'ok'); window.playSound && window.playSound('sent'); goLatest(); setBusy(false); return true;
       } else { if (j.error === 'bad token') token = null; status(SEND_ERR[j.error] || 'Could not send: ' + (j.error || r.status), 'err'); }
     } catch (e) { status('Could not reach the viewer server.', 'err'); }
     setBusy(false);
@@ -292,9 +310,17 @@ export function Composer(){
       if (e.key === 'ArrowUp'){ e.preventDefault(); setSel(s => (s - 1 + items.length) % items.length); return; }
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.isComposing)){ e.preventDefault(); pick(items[Math.min(sel, items.length - 1)]); return; }
     }
-    if (e.key === 'Escape'){ if (sm) setNoSlash(true); else e.target.blur(); return; }
+    if (e.key === 'Escape'){
+      if (sm){ setNoSlash(true); return; }
+      if (!text && !imgs.length){ e.target.blur(); return; }
+      // Esc twice (within 1.5 s) clears the prompt, like Claude Code
+      if (Date.now() - (escAt.current || 0) < 1500){ escAt.current = 0; cleared.current = text; edit(''); setImgs([]); status('Prompt cleared — press ↑ to get it back', 'ok'); }
+      else { escAt.current = Date.now(); status('Press Esc again to clear', 'ok'); }
+      return;
+    }
     // ↑ / ↓ walk your earlier prompts when the caret is on the first / last line
-    const el = e.target, hist = data.hist;
+    const el = e.target;
+    const hist = cleared.current && cleared.current !== data.hist[0] ? [cleared.current, ...data.hist] : data.hist;   // ↑ first brings back what Esc Esc cleared
     if (e.key === 'ArrowUp' && hist.length && !el.value.slice(0, el.selectionStart).includes('\n') && (histI.current >= 0 || !el.value)){
       e.preventDefault(); histI.current = Math.min(histI.current + 1, hist.length - 1); setText(hist[histI.current]); return;
     }
@@ -315,6 +341,15 @@ export function Composer(){
     <div class="cmp-inner">
       ${sm && html`<${SlashMenu} items=${items} sel=${Math.min(sel, Math.max(0, items.length - 1))} st=${data.st} slow=${slow}
         onPick=${pick} onHover=${setSel} onRetry=${() => loadCmds(current, true)}/>`}
+      ${queue.length > 0 && html`<div class="cmp-queue" role="list" aria-label=${t('Queued messages')}>
+        <div class="cq-h">${t('Queued')} · ${queue.length}<span>${t('sent one by one when Claude finishes')}</span></div>
+        ${queue.map((q, i) => html`<div class="cq-i" role="listitem">
+          <span class="cq-n">${i + 1}</span><bdi class="cq-t" dir="auto">${q.text || (q.images ? t('Image') : '')}</bdi>
+          ${q.images > 0 && html`<span class="cq-img"><${Icon} d=${I.clip} size=${12}/>${q.images}</span>`}
+          <button class="cq-now" data-tip=${t('Stop the current answer and send this now')} onClick=${() => unqueue(i, true)}><${Icon} d=${I.send || '<path d="M12 19V5M5 12l7-7 7 7"/>'} size=${12} sw=${2.4}/><span>${t('Send now')}</span></button>
+          <button class="cq-x" aria-label=${t('Remove from queue')} data-tip=${t('Remove from queue')} onClick=${() => unqueue(i)}><${Icon} d=${I.x} size=${12} sw=${2.6}/></button>
+        </div>`)}
+      </div>`}
       <div class="cmp-box" onMouseDown=${e => { if (e.target === e.currentTarget){ e.preventDefault(); ta.current.focus(); } }}>
         ${imgs.length > 0 && html`<div class="cmp-imgs">${imgs.map((im, i) => html`
           <div class="cmp-thumb"><img src=${im.data} alt=${im.name}/>
