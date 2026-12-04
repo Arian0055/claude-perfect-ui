@@ -46,7 +46,7 @@ Terminals are built for left-to-right text. When Claude answers in Persian or Ar
 **Claude Perfect UI fixes this without changing how you use Claude Code.** Keep working in the terminal. Read in the browser.
 
 <p align="center">
-  <img src="assets/screenshot.png" alt="Claude Perfect UI viewer showing a Persian Claude Code session: right-to-left text, left-to-right code, tool calls as diffs and commands" title="Claude Perfect UI viewer" width="90%">
+  <img src="https://trapay.net/images/oss/screenshot.png" alt="Claude Perfect UI viewer showing a Persian Claude Code session: right-to-left text, left-to-right code, tool calls as diffs and commands" title="Claude Perfect UI viewer" width="90%">
   <br><sub>📸 A demo session in the viewer: Persian reads right-to-left, code stays left-to-right.</sub>
 </p>
 
@@ -244,7 +244,7 @@ The hook is optional (the watcher is enough). Example: [`system/claude-hooks.jso
 
 **Claude Perfect UI** is a small native macOS app (Swift + WebKit) that opens the viewer in its own window. You don't need a browser tab.
 
-<p align="center"><img src="assets/app-screenshot.png" alt="Claude Perfect UI Mac app: session sidebar and a Persian conversation, right-to-left" width="860"></p>
+<p align="center"><img src="https://trapay.net/images/oss/app-screenshot.png" alt="Claude Perfect UI Mac app: session sidebar and a Persian conversation, right-to-left" width="860"></p>
 
 - 🪟 Own window that remembers its size and place
 - ↔️ One-click toggle between wide and narrow (500px) width
