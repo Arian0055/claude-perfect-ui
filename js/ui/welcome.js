@@ -37,7 +37,7 @@ export function Welcome(){
   return html`<div class="wl-back" data-ui>
     <div class="wl" role="dialog" aria-modal="true" aria-labelledby="wl-h" dir=${dir}>
       <div class="wl-top">
-        <div class="wl-logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h13"/></svg></div>
+        <img class="wl-logo" src="assets/logo.svg" width="56" height="56" alt="" aria-hidden="true" draggable="false"/>
         <h2 id="wl-h">${t('Welcome to Claude Perfect UI')}</h2>
         <p>${t('Pick your language. You can change everything later in Settings.')}</p>
       </div>
