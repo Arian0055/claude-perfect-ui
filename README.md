@@ -1,27 +1,33 @@
-# claude-rtl
+<p align="center">
+  <img src="assets/banner.jpg" alt="claude-rtl — live right-to-left viewer for Claude Code" title="claude-rtl" width="100%">
+</p>
 
-**A live, right-to-left viewer for Claude Code sessions.**
+<h1 align="center">🌙 claude-rtl</h1>
+
+<p align="center"><b>A live, right-to-left viewer for Claude Code sessions.</b></p>
 
 Claude Code runs in a terminal, and terminals do not handle RTL text well. Persian, Arabic, and Hebrew come out reversed, broken, or mixed up with English. `claude-rtl` reads your Claude Code transcripts as they are written and shows them in a clean RTL web page on `localhost`, updated live.
 
-![Python](https://img.shields.io/badge/python-3.8%2B-blue)
-![Platform](https://img.shields.io/badge/platform-macOS-lightgrey)
-![Dependencies](https://img.shields.io/badge/dependencies-none-green)
+<p align="center">
+  <img src="https://img.shields.io/badge/python-3.8%2B-blue" alt="Python">
+  <img src="https://img.shields.io/badge/platform-macOS-lightgrey" alt="Platform">
+  <img src="https://img.shields.io/badge/dependencies-none-green" alt="Dependencies">
+</p>
 
 ---
 
-## Features
+## ✨ Features
 
-- **Live**: new turns show up within a second, while Claude is still working.
-- **Correct RTL**: Persian/Arabic text reads right-to-left. English words, code, and paths inside it stay left-to-right.
-- **All sessions**: every live session from every project shows in one list. It can jump to the active one by itself.
-- **Tool calls made readable**: edits show as diffs, Bash shows as a code block, and other tool calls as short summaries.
-- **Clean output**: harness tags and system noise are removed. Tool-call XML that leaks into text is cleaned up.
-- **Subagents**: subagent transcripts are shown with their parent session.
-- **Cheap**: reads only the new bytes of each transcript (byte offsets), so it stays fast on very large sessions.
-- **No dependencies**: plain Python 3 standard library and one HTML file.
+- ⚡ **Live**: new turns show up within a second, while Claude is still working.
+- ↔️ **Correct RTL**: Persian/Arabic text reads right-to-left. English words, code, and paths inside it stay left-to-right.
+- 🗂️ **All sessions**: every live session from every project shows in one list. It can jump to the active one by itself.
+- 🛠️ **Tool calls made readable**: edits show as diffs, Bash shows as a code block, and other tool calls as short summaries.
+- 🧹 **Clean output**: harness tags and system noise are removed. Tool-call XML that leaks into text is cleaned up.
+- 🤖 **Subagents**: subagent transcripts are shown with their parent session.
+- 🪶 **Cheap**: reads only the new bytes of each transcript (byte offsets), so it stays fast on very large sessions.
+- 📦 **No dependencies**: plain Python 3 standard library and one HTML file.
 
-## How it works
+## ⚙️ How it works
 
 ```
 Claude Code writes transcript   ~/.claude/projects/<project>/<session>.jsonl
@@ -38,7 +44,7 @@ python -m http.server on 127.0.0.1:8787  →  index.html renders it RTL
 
 The **watcher** is the main engine. The **hook** is an optional backup trigger.
 
-## Files
+## 📁 Files
 
 | File | Job |
 |---|---|
@@ -49,9 +55,9 @@ The **watcher** is the main engine. The **hook** is an optional backup trigger.
 | `config.json` | Settings (see below). |
 | `system/` | Example launchd plists, hook config, and shell aliases. |
 
-## Install (macOS)
+## 🚀 Install (macOS)
 
-**1. Clone and link into the runtime folder**
+**1️⃣ Clone and link into the runtime folder**
 
 ```bash
 git clone https://github.com/hpakdaman/claude-rtl.git ~/Sites/claude-rtl
@@ -64,7 +70,7 @@ done
 
 The runtime folder holds the data. The repo holds only code. Edit the repo and the runtime follows.
 
-**2. Start the services**
+**2️⃣ Start the services**
 
 The plists in `system/` use absolute paths (`/Users/hamed/...`). Change them to your home folder first.
 
@@ -76,15 +82,15 @@ launchctl load ~/Library/LaunchAgents/com.hamed.claude-rtl-viewer-watcher.plist
 
 Both services start at login and restart if they stop. The web server listens on localhost only.
 
-**3. Open it**
+**3️⃣ Open it**
 
 ```bash
 open http://127.0.0.1:8787
 ```
 
-**Optional: hook.** Merge `system/claude-hooks.json` into `~/.claude/settings.json` under `hooks` (fix the path to `extract.py`).
+🪝 **Optional: hook.** Merge `system/claude-hooks.json` into `~/.claude/settings.json` under `hooks` (fix the path to `extract.py`).
 
-**Optional: aliases.** `cat system/zshrc-aliases.sh >> ~/.zshrc`
+⌨️ **Optional: aliases.** `cat system/zshrc-aliases.sh >> ~/.zshrc`
 
 | Alias | Does |
 |---|---|
@@ -92,7 +98,7 @@ open http://127.0.0.1:8787
 | `rtl-log` | Tails `watcher.log` |
 | `rtl-restart` | Restarts the watcher service |
 
-### Without launchd (Linux / quick try)
+### 🐧 Without launchd (Linux / quick try)
 
 ```bash
 cd ~/.claude/claude-rtl-viewer
@@ -100,7 +106,7 @@ python3 watcher.py &
 python3 -m http.server 8787 --bind 127.0.0.1
 ```
 
-## Config
+## 🔧 Config
 
 `config.json`:
 
@@ -114,7 +120,7 @@ python3 -m http.server 8787 --bind 127.0.0.1
 | `page_size` | 10 | Turns per page. |
 | `live_window_sec` | 1200 | A session counts as live for 20 minutes after its last write. |
 
-## Runtime data
+## 💾 Runtime data
 
 Stored in `~/.claude/claude-rtl-viewer/`, never in git:
 
@@ -125,12 +131,16 @@ Stored in `~/.claude/claude-rtl-viewer/`, never in git:
 | `offsets/` | How far each transcript was already read. |
 | `server.log`, `watcher.log` | Service logs. |
 
-## Known issues
+## ⚠️ Known issues
 
 - `server.log` has no rotation and grows forever.
 - Old session files in `sessions/` and `offsets/` are never cleaned up.
 - The plists and hook use hard-coded user paths.
 
-## Privacy
+## 🔒 Privacy
 
 Everything stays on your machine. The server binds to `127.0.0.1` only. Your transcripts can hold secrets, so do not expose port 8787 to a network.
+
+## 🙏 Credits
+
+Banner photo by [Zeynep Sude Emek](https://www.pexels.com/photo/20785886/) on Pexels.
