@@ -42,13 +42,14 @@ const SWITCHES_MSG = [
   ['showSys', 'System notes', 'Skill loaded, context summary, system lines'],
   ['collapseCode', 'Fold code blocks', 'Code starts closed; click to open'],
   ['expandReports', 'Open agent reports', 'Show agent reports expanded'],
+  ['autoFa', 'Translate replies to Farsi', 'Offline translator on this Mac, nothing is sent out. Key: F'],
 ];
 const SWITCHES_BEH = [
   ['groupTabs', 'Group tabs by project', 'Tabs of the same folder sit together. Right-click a tab or group for colors'],
   ['autoScroll', 'Stick to latest', 'Keep the newest message in view'],
   ['autoHide', 'Hide top bar on scroll', 'Bar hides while you scroll down'],
 ];
-const KEYS = [['J', 'Next prompt of yours'], ['K', 'Previous prompt of yours'], ['T', 'Show / hide tool calls'],
+const KEYS = [['J', 'Next prompt of yours'], ['K', 'Previous prompt of yours'], ['T', 'Show / hide tool calls'], ['F', 'Replies in Farsi on / off'],
   ['G', 'Jump to latest message'], ...(window.TABS_TOP_ENABLED !== false ? [['B', 'Tabs: top / sidebar']] : []),['+ −', 'Text size'], ['?', 'Open settings'], ['Esc', 'Close panel / preview']];
 // ---- sounds (js/sound.js plays them) ----
 const PLAY = '<path d="M8 5v14l11-7z"/>';

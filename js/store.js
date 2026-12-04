@@ -25,7 +25,8 @@ const Store = (() => {
 // settings: saved in localStorage 'faview'
 const DEFAULTS = { autoScroll:true, showTools:true, wide:true, fontSize:17, showTok:true, showTime:true, showSys:true,
   groupTools:true, autoHide:true, collapseCode:true, expandReports:false, lineH:'normal', groupTabs:true, pageSize:10, lang:'en',
-  sound:false, soundVol:'med', soundDone:true, soundAsk:true, soundWhen:'always', notify:false, notifyAway:true, tabsPos:'side', theme:'system' };
+  sound:false, soundVol:'med', soundDone:true, soundAsk:true, soundWhen:'always', notify:false, notifyAway:true, tabsPos:'side', theme:'system',
+  autoFa:false };   // autoFa: js/translate.js
 Object.entries(DEFAULTS).forEach(([k, d]) => Store.define(k, d));
 // TEMP: tabs position locked to sidebar (setting hidden, key B off). Set true to bring "Top" back.
 window.TABS_TOP_ENABLED = false;

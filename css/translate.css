@@ -1,0 +1,19 @@
+/* claude-perfect-ui · offline Farsi translation (js/translate.js) */
+.resp .item.txt{ position:relative; }
+.fa-btn{
+  position:absolute; top:2px; inset-inline-end:-6px; z-index:2;
+  min-width:30px; height:24px; padding:0 8px; border-radius:999px;
+  font:600 12px/22px Vazirmatn, var(--font-sans, system-ui), sans-serif;
+  color:var(--muted); background:var(--surface-2); border:1px solid var(--line-2);
+  cursor:pointer; opacity:0; transition:opacity .15s, color .15s, border-color .15s, background .15s;
+}
+.resp .item.txt:hover > .fa-btn, .fa-btn:focus-visible, .item.fa-on > .fa-btn, .fa-btn[aria-busy=true]{ opacity:1; }
+.fa-btn:hover{ color:var(--text); border-color:var(--accent-line); }
+.fa-btn:focus-visible{ outline:2px solid var(--accent-ring); outline-offset:2px; }
+.item.fa-on > .fa-btn{ color:var(--accent-2); border-color:var(--accent-line); background:var(--surface); font-family:var(--font-sans, system-ui), sans-serif; }
+.fa-md{ font-family:Vazirmatn, var(--font-sans, system-ui), sans-serif; }
+.fa-md p, .fa-md li, .fa-md h1, .fa-md h2, .fa-md h3, .fa-md h4, .fa-md td{ text-align:start; }
+.fa-sk{ padding:4px 0; }
+.fa-sk .sk-line{ margin-inline-start:auto; }
+@media (hover:none){ .fa-btn{ opacity:.75; } }   /* touch: no hover, keep it visible */
+@media (prefers-reduced-motion:reduce){ .fa-btn{ transition:none; } }
