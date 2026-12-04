@@ -454,7 +454,7 @@
   border-radius:16px; background:var(--surface-2); border:1px solid var(--line-2); box-shadow:0 10px 30px -14px var(--shadow); transition:border-color .15s; }
 .cmp-box:focus-within{ border-color:var(--accent-line); box-shadow:0 0 0 3px var(--accent-ring), 0 10px 30px -14px var(--shadow); }
 .cmp-box textarea{ flex:1; min-width:0; resize:none; border:0; outline:0; background:transparent; color:var(--text); font:inherit;
-  font-family:'Inter Variable','Vazirmatn',system-ui,sans-serif; font-size:15px; line-height:1.7; padding:4px 0; min-height:28px; max-height:40vh; unicode-bidi:plaintext; }
+  font-family:'Inter Variable','Vazirmatn',system-ui,sans-serif; font-size:15px; line-height:1.7; padding:4px 0; min-height:28px; max-height:70vh; box-sizing:border-box; unicode-bidi:plaintext; }
 .cmp-box textarea::placeholder{ color:var(--dim); }
 .cmp-send{ flex-shrink:0; width:36px; height:36px; border-radius:10px; border:0; display:grid; place-items:center; cursor:pointer;
   background:var(--primary); color:#fff; transition:background .15s, opacity .15s, transform .1s; }
@@ -802,6 +802,9 @@ body.rtlui .cm-models .cm-note, body.rtlui .cm-models .cm-title{ direction:rtl; 
 .tmenu .tm-sep{ height:1px; background:var(--line); margin:4px 0; }
 .tmenu .tm-i{ display:block; width:100%; text-align:start; padding:8px 10px; border:0; border-radius:8px; background:transparent; color:var(--text); font:inherit; font-size:13px; cursor:pointer; }
 .tmenu .tm-i:hover{ background:var(--surface-3); }
+.tmenu .tm-i:has(.tm-ic){ display:flex; align-items:center; gap:10px; }
+.tmenu .tm-ic{ width:15px; height:15px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; opacity:.75; }
+.tmenu .tm-i:hover .tm-ic{ opacity:1; }
 @media (prefers-reduced-motion:reduce){ .tmenu{ animation:none; } }
 
 /* inputs don't inherit font features: keep 0-9 as typed there too */
@@ -1384,3 +1387,29 @@ input, textarea, [contenteditable="true"], .md, pre, code, .pj-s2, .pj-snip, .pm
 .apierr-det summary{ cursor:pointer; font-size:12px; color:var(--dim); width:fit-content; }
 .apierr-det summary:hover{ color:var(--text); }
 .apierr-det .md{ text-align:left; margin-top:6px; font-size:12.5px; color:var(--dim); }
+/* sidebar: older (closed) sessions folded behind one button */
+#tabs:not(.sd-show-old) .tab.sd-old, #tabs:not(.sd-show-old) .tgwrap.sd-oldgrp{ display:none !important; }
+.sd-more{ display:flex; align-items:center; gap:8px; width:100%; margin-top:6px; padding:8px 10px; border:0; border-top:1px solid var(--line);
+  background:transparent; color:var(--muted); font:inherit; font-size:12.5px; cursor:pointer; border-radius:0 0 8px 8px; text-align:start; }
+.sd-more:hover{ color:var(--text); background:var(--surface-2); }
+.sd-more:focus-visible{ outline:2px solid var(--accent-ring, var(--accent)); outline-offset:-2px; }
+.sd-more .tg-chev{ transition:transform .15s; }
+.sd-more[aria-expanded="true"] .tg-chev{ transform:rotate(180deg); }
+.sd-more .tg-c{ margin-inline-start:auto; color:var(--dim); font-variant-numeric:tabular-nums; }
+#side.rtl .sd-more, body.rtlui .sd-more .sd-more-t{ direction:rtl; }
+/* rail (collapsed sidebar): one centered column — dot per session, color swatch per group */
+body.side-rail #side .tab, body.side-rail #side .tgwrap .tab.ingroup{ width:100%; margin:0 !important; padding:10px 0 !important; justify-content:center; position:relative; }
+body.side-rail #side .tab > .dot{ margin:0 !important; }
+body.side-rail #side .tab.unread:not(.on)::after{ top:6px; right:auto; left:calc(50% + 4px); }
+body.side-rail #side .tab.on{ background:var(--surface-3); border-radius:8px; }
+body.side-rail #side .tabgrp{ width:100%; height:20px; margin:8px 0 2px; display:flex; align-items:center; justify-content:center; gap:0; }
+body.side-rail #side .tabgrp .tg-c{ display:none; }
+body.side-rail #side .tabgrp .tg-sw{ width:16px; height:4px; border-radius:2px; margin:0; }
+body.side-rail #side .tgwrap + .tgwrap .tabgrp, body.side-rail #side .tab:not(.ingroup) + .tgwrap .tabgrp{ border-top:1px solid var(--line); padding-top:8px; height:28px; }
+body.side-rail .sd-more{ justify-content:center; padding:8px 0; gap:2px; }
+body.side-rail .sd-more .sd-more-t, body.side-rail .sd-more .tg-chev{ display:none; }
+body.side-rail .sd-more .tg-c{ margin:0; font-size:11px; }
+body.side-rail .sd-more .tg-c::before{ content:'+'; }
+/* compact button glows a little when the context is big */
+.cmp-tool.cmp-hot{ color:var(--warn, #e3b341); }
+.cmp-tool:disabled{ opacity:.45; cursor:default; }

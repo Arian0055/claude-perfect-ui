@@ -21,7 +21,7 @@ export function Dock(){
 }
 
 // ---------- "Claude is working" row under the last message ----------
-const PHASE = { thinking: 'Thinking…', writing: 'Writing…' };
+const PHASE = { thinking: 'Thinking…', writing: 'Writing…', compacting: 'Compacting conversation…' };
 const elapsed = s => fmtDur(Math.max(0, Math.floor(s)) * 1000);   // units follow the UI language
 export function Working(){
   useStore(['sessions', 'current', 'view', 'lang']);

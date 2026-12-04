@@ -139,6 +139,48 @@ const TabActions = (() => {
     lbl.replaceWith(inp); inp.focus(); inp.select();
     return true;
   }
-  return { close, rename, toast, archive, askDelete, leave };
+  // open (bg) or clone a session in an iTerm tab: POST /launch {cwd, sid, bg, fork}
+  const busyLaunch = new Set();
+  async function launch(sid, opt){
+    opt = opt || {};
+    const row = (typeof sessions !== 'undefined' ? sessions : []).find(s => s.sid === sid);
+    if (!row || !row.cwd || busyLaunch.has(sid + !!opt.fork)) return false;
+    busyLaunch.add(sid + !!opt.fork);
+    try {
+      const r = await fetch('/launch', { method:'POST', headers:{ 'Content-Type':'application/json', 'X-Viewer-Token':(await token()) || '' },
+        body: JSON.stringify({ cwd: row.cwd, sid, bg: !!opt.bg, fork: !!opt.fork }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.error){ toast(tr('Could not open terminal') + (j.error ? ': ' + j.error : '')); return false; }
+      if (j.how === 'cloned') toast(tr('Cloned — the copy opens in a new terminal tab'));
+      else if (j.how === 'resumed' && opt.bg) toast(tr('Terminal opened in the background'));
+      return true;
+    } catch (e){ toast(tr('Could not open terminal')); return false; }
+    finally { setTimeout(() => busyLaunch.delete(sid + !!opt.fork), 4000); }
+  }
+  // background clone: the server copies the transcript under a new id (no terminal);
+  // the copy gets a "(copy)" name and opens as soon as the watcher lists it
+  async function clone(sid){
+    const row = (typeof sessions !== 'undefined' ? sessions : []).find(s => s.sid === sid) || {};
+    try {
+      const r = await fetch('/clone', { method:'POST', headers:{ 'Content-Type':'application/json', 'X-Viewer-Token':(await token()) || '' }, body: JSON.stringify({ sid }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.sid){ toast(tr('Could not clone') + (j.error ? ': ' + j.error : '')); return false; }
+      const base = (SessMeta.get(sid).name || '') || row.title || row.label || '';
+      if (base) SessMeta.set('names', j.sid, base + ' ' + tr('(copy)'));
+      toast(tr('Cloned'));
+      let n = 0; const go = () => { if ((sessions || []).some(s => s.sid === j.sid)){ if (typeof switchTo === 'function') switchTo(j.sid); } else if (++n < 30) setTimeout(go, 500); };
+      go(); return true;
+    } catch (e){ toast(tr('Could not clone')); return false; }
+  }
+  // run /compact on a session (terminal or background, same path as the prompt box)
+  async function compact(sid){
+    try {
+      const r = await fetch('/prompt', { method:'POST', headers:{ 'Content-Type':'application/json', 'X-Viewer-Token':(await token()) || '' }, body: JSON.stringify({ sid, text:'/compact' }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok){ toast(tr('Could not compact') + (j.error ? ': ' + j.error : '')); return false; }
+      toast(tr('Compacting… the summary appears when it is done')); return true;
+    } catch (e){ toast(tr('Could not compact')); return false; }
+  }
+  return { close, rename, toast, archive, askDelete, leave, launch, clone, compact };
 })();
 window.TabActions = TabActions;

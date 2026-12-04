@@ -3,6 +3,7 @@
 import { html, useStore, useState, useEffect, useRef, useLayoutEffect, t, Icon } from './lib.js';
 
 const I = {
+  compact: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
   up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
   clip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
@@ -64,7 +65,7 @@ const KIND = { builtin: 'Built-in', skill: 'Skill', plugin: 'Plugin', project: '
 // ---------- slash menu ----------
 function filterCmds(cmds, q){
   q = q.toLowerCase();
-  if (!q) return cmds.slice(0, 60);
+  if (!q) return cmds;               // bare "/": every command, so all skills are reachable by scrolling
   // 0 = name (or the skill part of plugin:skill) starts with q · 1 = a word inside the name starts with q
   // 2 = q anywhere in the name · 3 = q in the description
   const score = c => { const n = (c.name || '').toLowerCase(), tail = n.split(':').pop();
@@ -209,9 +210,11 @@ export function Composer(){
     if (data.st !== 'loading'){ setSlow(false); return; }
     const id = setTimeout(() => setSlow(true), 2000); return () => clearTimeout(id);
   }, [data.st, current]);
+  // grow with the text so every line is visible; scroll only past 70% of the window
   useLayoutEffect(() => {
     const el = ta.current; if (!el) return;
-    el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, innerHeight * 0.4) + 'px';
+    const fit = () => { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight + 2, innerHeight * 0.7) + 'px'; };
+    fit(); addEventListener('resize', fit); return () => removeEventListener('resize', fit);
   }, [text, current]);
   useLayoutEffect(() => {
     const el = box.current, set = () => document.documentElement.style.setProperty('--cmp-h', el ? el.offsetHeight + 'px' : '0px');
@@ -242,6 +245,14 @@ export function Composer(){
     const v = text.slice(0, start) + ins + text.slice(caret).replace(/^ /, '');
     edit(v); const pos = start + ins.length; setCaret(pos);
     requestAnimationFrame(() => { const el = ta.current; if (el){ el.focus(); el.setSelectionRange(pos, pos); } });
+  };
+
+  // "/" button: insert "/" at the caret (keep the draft) and move the caret after it, so the menu opens
+  const openSlash = () => {
+    const el = ta.current, at = el ? el.selectionStart : text.length;
+    const pre = text.slice(0, at), ins = (pre && !/\s$/.test(pre) ? ' ' : '') + '/';
+    const pos = at + ins.length; edit(pre + ins + text.slice(at)); setCaret(pos);
+    requestAnimationFrame(() => { if (el){ el.focus(); el.setSelectionRange(pos, pos); } });
   };
 
   async function addFiles(list){
@@ -316,7 +327,10 @@ export function Composer(){
         <div class="cmp-bar">
           <button class="cmp-tool" aria-label=${t('Attach image')} data-tip=${t('Attach image (or paste / drop)')} onClick=${() => file.current.click()}><${Icon} d=${I.clip} size=${16}/></button>
           <input ref=${file} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden onChange=${e => { addFiles(e.target.files); e.target.value = ''; }}/>
-          <button class="cmp-tool" aria-label=${t('Commands and skills')} data-tip=${t('Commands and skills (/)')} onClick=${() => { edit('/'); ta.current.focus(); }}><${Icon} d=${I.slash} size=${16}/></button>
+          <button class="cmp-tool" aria-label=${t('Commands and skills')} data-tip=${t('Commands and skills (/)')} onClick=${openSlash}><${Icon} d=${I.slash} size=${16}/></button>
+          <button class=${'cmp-tool' + ((row.ctx || 0) > 150000 ? ' cmp-hot' : '')} aria-label=${t('Compact conversation')} disabled=${busy || !current}
+            data-tip=${t('Compact conversation (/compact): summarize it to free context') + (row.ctx ? ' · ' + fmtTok(row.ctx) : '')}
+            onClick=${async () => { if (await send('/compact')) status('Compacting… the summary appears when it is done', 'warn'); }}><${Icon} d=${I.compact} size=${16}/></button>
           <div class="cmp-menuwrap">
             <button class="cmp-chip" aria-haspopup="menu" aria-expanded=${String(menu === 'model')} onClick=${e => { e.stopPropagation(); setMenu(menu === 'model' ? '' : 'model'); }}>
               <${Icon} d=${I.chip} size=${14}/><span>${shortModel(row.model)}</span><${Icon} d=${I.down} size=${12}/></button>

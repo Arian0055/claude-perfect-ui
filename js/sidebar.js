@@ -150,5 +150,24 @@ const Sidebar = (() => {
   });
   let booted = false; apply(mode); booted = true;
   requestAnimationFrame(() => requestAnimationFrame(() => B.classList.add('sd-ready')));   // animate only real changes, not the first paint
-  return { row, head, sig, open, get on(){ return mode; } };
+  // ---- old (closed) sessions: keep the newest few, fold the rest behind one button ----
+  const KEEP_OLD = 3;
+  let showOld = false;
+  function after(bar){
+    const mt = sid => ((sessions.find(s => s.sid === sid) || {}).mtime) || 0;
+    const old = [...bar.querySelectorAll('.tab.closed:not(.on)')].filter(t => t.dataset.sid)
+      .sort((a, b) => mt(b.dataset.sid) - mt(a.dataset.sid)).slice(KEEP_OLD);
+    old.forEach(t => t.classList.add('sd-old'));
+    bar.querySelectorAll('.tgwrap').forEach(w => { const ts = [...w.querySelectorAll('.tab')];
+      w.classList.toggle('sd-oldgrp', ts.length > 0 && ts.every(t => t.classList.contains('sd-old'))); });
+    bar.classList.toggle('sd-show-old', showOld);
+    if (!old.length) return;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'sd-more'; b.setAttribute('aria-expanded', String(showOld));
+    b.innerHTML = CHEV + '<span class="sd-more-t">' + esc(showOld ? tr('Show fewer') : tr('Older sessions')) + '</span><span class="tg-c">' + old.length + '</span>';
+    b.title = showOld ? tr('Show fewer') : tr('Older sessions');
+    b.onclick = () => { showOld = !showOld; bar._sig = null; buildTabs(); };
+    bar.appendChild(b);
+  }
+  return { row, head, sig, open, after, get on(){ return mode; } };
 })();

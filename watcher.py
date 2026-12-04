@@ -335,6 +335,11 @@ def stats(tp, key):
         t = ev.get("type")
         if t == "ai-title":
             st["title"] = ev.get("aiTitle") or st["title"]; continue
+        if t == "queue-operation":
+            # /compact writes nothing until it is done: mark it from the queued command
+            if ev.get("operation") == "enqueue" and str(ev.get("content", "")).strip().startswith("/compact"):
+                st["busy"], st["phase"], st["since"] = 1, "compacting", _epoch(ev)
+            continue
         if not st["cwd"] and ev.get("cwd"): st["cwd"] = ev["cwd"]
         msg = ev.get("message") or {}; content = msg.get("content")
         if t == "user":
@@ -344,6 +349,12 @@ def stats(tp, key):
             human = kind == "human" and not ev.get("isMeta") and not ev.get("isCompactSummary")
             is_prompt = isinstance(content, str) or any(
                 isinstance(c, dict) and c.get("type") == "text" for c in content or [])
+            loc = [content] if isinstance(content, str) else [
+                c.get("text", "") for c in content or [] if isinstance(c, dict) and c.get("type") == "text"]
+            if st["phase"] == "compacting" and any(x.lstrip().startswith(("<command-name>", "<local-command-caveat>")) for x in loc):
+                continue                              # the /compact echo lines: still compacting
+            if any(x.startswith("<local-command-stdout>") for x in loc) and st["phase"] == "compacting":
+                st["busy"], st["phase"] = 0, ""; continue   # /compact finished
             if human and is_prompt:
                 st["resp"] = {}                       # a new response starts here
                 st["busy"], st["phase"], st["since"] = 1, "thinking", _epoch(ev)
@@ -354,7 +365,7 @@ def stats(tp, key):
             elif st["busy"] and any(isinstance(c, dict) and c.get("type") == "tool_result" for c in content or []
                                     if not isinstance(content, str)):
                 st["phase"] = "thinking"              # tool finished, model reads the result
-        elif t == "system" and ev.get("subtype") == "turn_duration":
+        elif t == "system" and ev.get("subtype") in ("turn_duration", "stop_hook_summary"):
             st["busy"], st["phase"] = 0, ""           # the turn is over
         elif t == "assistant":
             u = msg.get("usage") or {}; mid = msg.get("id") or ev.get("uuid")

@@ -281,6 +281,8 @@ function classifyUser(e){
   if (k==='task' || /^<task-notification>/.test(b)) return 'task';
   if (k==='compact' || /^This session is being continued from a previous conversation/.test(b)) return 'compact';
   if (/^Base directory for this skill:/.test(b)) return 'skill';
+  if (/^<local-command-stdout>\s*Compacted\b/.test(b)) return 'drop';   // "Compacted (ctrl+o …)": the summary chip already says it
+  if (/^\[Image:\s*original\b[^\]]*\]$/i.test(b.trim())) return 'drop';   // harness size note after reading an image file
   if (/^\[[^\]\n]{1,80}\]$/.test(b.trim()) && !/^\[Image/i.test(b.trim())) return 'status';
   if (/^\[Image[^\]]*\]$/i.test(b.trim()) || /^(\s*!\[[^\]]*\]\([^)\s]+\)\s*)+$/.test(b)) return 'image';
   if (k==='meta'){ return cleanTags(b).trim() ? 'meta' : 'drop'; }
@@ -300,7 +302,11 @@ function buildBlocks(evs){
           if (P.inline>0){ P.inline--; continue; }          // same picture, already inside the prompt
           (P.imgs ||= []).push(e); continue; }
       }
-      resp=null; blocks.push({ type:t, ev:e, id:e.i });
+      resp=null; const nb={ type:t, ev:e, id:e.i };
+      // the transcript writes the summary BEFORE the "/compact" line: show the command first, then the summary
+      const L=blocks[blocks.length-1];
+      if (t==='prompt' && L && L.type==='compact' && /<command-name>\s*\/?compact\s*<\/command-name>/.test(e.body)) blocks.splice(blocks.length-1,0,nb);
+      else blocks.push(nb);
     } else {
       if (!resp){ resp={ type:'resp', items:[], id:e.i }; blocks.push(resp); }
       resp.items.push(e);

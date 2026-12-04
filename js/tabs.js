@@ -53,7 +53,26 @@ const TabMeta = (() => {
     const f = menu.querySelector('input, button'); f && f.focus();
   }
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
-  const item = (txt, fn, cls) => { const b = el('button', 'tm-i' + (cls ? ' ' + cls : ''), tr(txt)); b.setAttribute('role', 'menuitem'); b.onclick = () => { closeMenu(); fn(); }; return b; };
+  // menu icons (Lucide-style strokes, 24px viewBox)
+  const ICONS = {
+    compact:'<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
+    fold:'<path d="m7 15 5-5 5 5"/>', unfold:'<path d="m7 10 5 5 5-5"/>',
+    rename:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    pin:'<path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V17h14v-1.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+    terminal:'<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>',
+    clone:'<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/>',
+    close:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    archive:'<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+    md:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/>',
+    html:'<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
+    trash:'<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  };
+  const item = (txt, fn, cls, icon) => {
+    const b = el('button', 'tm-i' + (cls ? ' ' + cls : '')); b.setAttribute('role', 'menuitem');
+    if (icon && ICONS[icon]) b.innerHTML = '<svg class="tm-ic" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[icon] + '</svg>';
+    b.appendChild(el('span', null, tr(txt)));
+    b.onclick = () => { closeMenu(); fn(); }; return b;
+  };
   function swatches(cur, pick, allowNone){
     const row = el('div', 'tm-sw'); row.setAttribute('role', 'group'); row.setAttribute('aria-label', tr('Color'));
     if (allowNone){ const b = el('button', 'sw none' + (!cur ? ' on' : '')); b.title = tr('No color'); b.setAttribute('aria-label', tr('No color')); b.onclick = () => { closeMenu(); pick(null); }; row.appendChild(b); }
@@ -76,19 +95,25 @@ const TabMeta = (() => {
       // session actions (js/sessmeta.js, js/export.js): viewer-only, Claude's files are never edited
       const SM = window.SessMeta, TA = window.TabActions, EX = window.Exporter;
       if (!SM) return;
-      if (TA) m.appendChild(item('Rename…', () => { if (!TA.rename(sid)) TA.toast('Tab is not visible'); }));
-      m.appendChild(item(SM.pinned(sid) ? 'Unpin' : 'Pin', () => SM.toggle('pins', sid)));
-      if (TA) m.appendChild(item('Close tab', () => TA.close(sid)));
-      if (TA) m.appendChild(item('Archive', () => TA.archive(sid, true)));
+      if (TA) m.appendChild(item('Rename…', () => { if (!TA.rename(sid)) TA.toast('Tab is not visible'); }, null, 'rename'));
+      m.appendChild(item(SM.pinned(sid) ? 'Unpin' : 'Pin', () => SM.toggle('pins', sid), null, 'pin'));
+      if (TA && TA.launch){
+        const r0 = (typeof sessions !== 'undefined' ? sessions : []).find(s => s.sid === sid);
+        if (r0 && !r0.open) m.appendChild(item('Open in terminal', () => TA.launch(sid), null, 'terminal'));
+        m.appendChild(item('Clone session', () => TA.clone(sid), null, 'clone'));
+        if (TA.compact) m.appendChild(item('Compact conversation', () => TA.compact(sid), null, 'compact'));
+      }
+      if (TA) m.appendChild(item('Close tab', () => TA.close(sid), null, 'close'));
+      if (TA) m.appendChild(item('Archive', () => TA.archive(sid, true), null, 'archive'));
       if (EX){
         m.appendChild(el('div', 'tm-sep'));
-        m.appendChild(item('Export as Markdown', () => EX.run(sid, 'md')));
-        m.appendChild(item('Export as HTML', () => EX.run(sid, 'html')));
+        m.appendChild(item('Export as Markdown', () => EX.run(sid, 'md'), null, 'md'));
+        m.appendChild(item('Export as HTML', () => EX.run(sid, 'html'), null, 'html'));
       }
       const row = (typeof sessions !== 'undefined' ? sessions : []).find(s => s.sid === sid);
       if (TA && TA.askDelete && row && !row.open){
         m.appendChild(el('div', 'tm-sep'));
-        m.appendChild(item('Delete…', () => TA.askDelete({ sid, title: row.title || row.label, cwd: row.cwd, mtime: row.mtime }), 'tm-danger'));
+        m.appendChild(item('Delete…', () => TA.askDelete({ sid, title: row.title || row.label, cwd: row.cwd, mtime: row.mtime }), 'tm-danger', 'trash'));
       }
     });
   }
@@ -101,7 +126,7 @@ const TabMeta = (() => {
       m.appendChild(inp);
       m.appendChild(swatches(g.color, c => setInfo(cwd, { color:c }), false));
       m.appendChild(el('div', 'tm-sep'));
-      m.appendChild(item(g.folded ? 'Expand group' : 'Collapse group', () => setInfo(cwd, { folded:!g.folded })));
+      m.appendChild(item(g.folded ? 'Expand group' : 'Collapse group', () => setInfo(cwd, { folded:!g.folded }), null, g.folded ? 'unfold' : 'fold'));
       // typing a name and clicking away keeps it
       inp.addEventListener('blur', () => { if (inp.value.trim() !== g.name){ st.groups[cwd] = Object.assign(info(cwd), { name:inp.value.trim() }); store(); setTimeout(buildTabs, 0); } });
       setTimeout(() => m.querySelector('.tm-i') && m.querySelector('.tm-i').focus(), 0);

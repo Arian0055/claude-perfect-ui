@@ -215,6 +215,7 @@ function renderChip(blk){
   if (blk.type==='image'){
     if (/!\[/.test(b)){ const d=document.createElement('div'); d.className='blk thumbs'; d.appendChild(renderMd(b, view+':'+e.i)); return d; }
     const path=(b.match(/source:\s*([^\]]+)/i)||[])[1]||''; const name=path.trim().split('/').pop()||'image';
+    if (!path){ const d=document.createElement('div'); d.hidden=true; return d; }   // bare [Image #N]: no file to open
     const d=plainRow('chip', badge('ask','search','Image')+'<span class="ttl">'+(path?'<a class="imglink" href="#" data-file="'+esc(path.trim())+'">'+esc(name)+'</a>':esc(name))+'</span>');
     return d;
   }
@@ -400,7 +401,8 @@ function buildTabs(){
     wrap.appendChild(chip);
     it.tabs.forEach(s=>{ if (!it.info.folded || s.sid===current) wrap.appendChild(mkTab(s,true)); });
     bar.appendChild(wrap);
-  }); }
+  });
+  if (SB && SB.after) SB.after(bar); }
   // stats pills are drawn by js/ui/topbar.js
 }
 // "N done" list: every agent of the session, with a filter box

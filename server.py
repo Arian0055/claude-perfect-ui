@@ -461,7 +461,7 @@ def _project_cwd(folder):
         try:
             with open(e.path, "rb") as f:
                 for i, line in enumerate(f):
-                    m = re.search(rb'"cwd":"((?:[^"\\]|\\.)*)"', line)
+                    m = re.search(rb'"cwd":\s*"((?:[^"\\]|\\.)*)"', line)
                     if m:
                         return json.loads(b'"' + m.group(1) + b'"')
                     if i > 200:
@@ -758,6 +758,38 @@ def message_context(slug, sid, uuid, around=4):
     return msgs[max(0, at - around):at + around + 1]
 
 
+def clone_session(sid):
+    """Copy a session under a new id, like `claude --resume <sid> --fork-session`, but with
+    no terminal: every line's sessionId is rewritten, the original is never touched.
+    The copy shows up as a new (closed) tab; prompts to it run in the background.
+    Returns (http code, result dict)."""
+    import uuid, glob
+    if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", sid or ""):
+        return 400, {"error": "bad session"}
+    root = os.path.realpath(PROJECTS_DIR) + os.sep
+    found = [p for p in glob.glob(os.path.join(PROJECTS_DIR, "*", sid + ".jsonl"))
+             if os.path.realpath(p).startswith(root) and os.path.isfile(p) and not os.path.islink(p)]
+    if not found:
+        return 404, {"error": "not found"}
+    src = max(found, key=os.path.getmtime)               # same id in 2 folders (renamed project): the live copy
+    new = str(uuid.uuid4())
+    dst = os.path.join(os.path.dirname(src), new + ".jsonl")
+    tmp = dst + ".tmp"
+    with open(src, "r", encoding="utf-8", errors="replace") as f, open(tmp, "w", encoding="utf-8") as out:
+        for line in f:
+            if not line.strip():
+                continue
+            try:
+                j = json.loads(line)
+            except Exception:
+                continue                                  # a half-written last line: skip it
+            if isinstance(j, dict) and j.get("sessionId") == sid:
+                j["sessionId"] = new
+            out.write(json.dumps(j, ensure_ascii=False, separators=(",", ":")) + "\n")   # same compact form as Claude
+    os.replace(tmp, dst)
+    return 200, {"ok": True, "sid": new}
+
+
 def delete_session(sid):
     """Move one transcript (+ its <sid>/ subagent folder) to ~/.Trash/claude-sessions/<date>/.
     Never rm's Claude's files; only the viewer's own cache files (sessions/<sid>*, offsets, archive) are removed.
@@ -770,19 +802,19 @@ def delete_session(sid):
     root = os.path.realpath(PROJECTS_DIR) + os.sep
     found = [p for p in glob.glob(os.path.join(PROJECTS_DIR, "*", sid + ".jsonl"))
              if os.path.realpath(p).startswith(root) and os.path.isfile(p) and not os.path.islink(p)]
-    if len(found) != 1:
+    if not found:
         return 404, {"error": "not found"}
-    src = found[0]
-    slug = os.path.basename(os.path.dirname(src))
-    dest = os.path.join(HOME, ".Trash", "claude-sessions", time.strftime("%Y-%m-%d"), slug)
-    os.makedirs(dest, exist_ok=True)
-    moved = []
-    for p in (src, os.path.join(os.path.dirname(src), sid)):
-        if os.path.lexists(p) and os.path.realpath(p).startswith(root):
-            to = os.path.join(dest, os.path.basename(p))
-            if os.path.lexists(to):
-                to += "." + time.strftime("%H%M%S")
-            shutil.move(p, to); moved.append(to)
+    moved = []; dest = ""
+    for src in found:                                     # same id in 2 folders (renamed project): trash every copy
+        slug = os.path.basename(os.path.dirname(src))
+        dest = os.path.join(HOME, ".Trash", "claude-sessions", time.strftime("%Y-%m-%d"), slug)
+        os.makedirs(dest, exist_ok=True)
+        for p in (src, os.path.join(os.path.dirname(src), sid)):
+            if os.path.lexists(p) and os.path.realpath(p).startswith(root):
+                to = os.path.join(dest, os.path.basename(p))
+                if os.path.lexists(to):
+                    to += "." + time.strftime("%H%M%S")
+                shutil.move(p, to); moved.append(to)
     for pat in ("sessions/" + sid + "*", "offsets/" + sid + "*", "archive/" + sid + "*"):   # the viewer's own cache
         for p in glob.glob(os.path.join(BASE, pat)):
             if os.path.isfile(p) and not os.path.islink(p):
@@ -791,7 +823,7 @@ def delete_session(sid):
                 except OSError:
                     pass
     with _sidx["lock"]:
-        _sidx["files"].pop(src, None)
+        for src in found: _sidx["files"].pop(src, None)
     _search_cache.clear()
     return 200, {"ok": True, "trash": dest, "moved": moved}
 
@@ -802,7 +834,8 @@ on run argv
   set mode to item 1 of argv
   set arg to item 2 of argv
   tell application "iTerm2"
-    activate
+    -- "newbg": open the tab but leave iTerm behind the viewer (no activate)
+    if mode is not "newbg" then activate
     if mode is "focus" then
       repeat with w in windows
         repeat with t in tabs of w
@@ -838,7 +871,7 @@ def session_cwd(sid):
         try:
             with open(p, "rb") as f:
                 f.seek(max(0, os.path.getsize(p) - 262144))
-                found = re.findall(rb'"cwd":"((?:[^"\\]|\\.)*)"', f.read())
+                found = re.findall(rb'"cwd":\s*"((?:[^"\\]|\\.)*)"', f.read())
         except OSError:
             continue
         for raw in reversed(found):
@@ -920,7 +953,9 @@ def run_background(sid, text, paths):
     exe = claude_bin()
     if not exe:
         return False, "no_claude"
-    prompt = text + ("\n\n" + "\n".join(paths) if paths else "")
+    # no terminal to paste into: name each picture the way Claude Code does, so the model
+    # knows it is an image (it can Read the file) and the viewer shows it as one
+    prompt = text + ("\n\n" + "\n".join("[Image: source: %s]" % p for p in paths) if paths else "")
     cmd = [exe, "-p", "--resume", sid, prompt]
     mode = str(cfg_value("bg_permission_mode", "") or "")
     if re.fullmatch(r"[A-Za-z]+", mode):
@@ -952,19 +987,28 @@ def cfg_value(key, default):
         return default
 
 
-def launch(cwd, sid):
-    """New session in cwd (sid empty), or resume / focus session sid. Returns (ok, error)."""
+def launch(cwd, sid, bg=False, fork=False):
+    """New session in cwd (sid empty), or resume / focus session sid. Returns (ok, error).
+    bg: open the terminal tab without bringing iTerm to the front.
+    fork: start a copy of session sid (claude --resume sid --fork-session) in a new tab."""
     import shlex
     known = {p["cwd"] for p in list_projects()}
     if cwd not in known or not os.path.isdir(cwd):
         return False, "unknown project"
     if sid and not re.fullmatch(r"[0-9a-f-]{36}", sid):
         return False, "bad session"
-    tty = session_tty(sid) if sid else None
+    if bg and sid and not fork:
+        # old pages auto-opened a terminal when a closed tab was clicked; the user wants closed
+        # sessions to stay in the background (prompts run with `claude -p`), so ignore that
+        return True, "background"
+    tty = session_tty(sid) if sid and not fork else None
     if tty:
+        if bg:
+            return True, "open"                        # already running in a terminal: nothing to do
         args = ["focus", tty]
     else:
-        args = ["new", "cd " + shlex.quote(cwd) + " && claude" + (" --resume " + sid if sid else "")]
+        cmd = "cd " + shlex.quote(cwd) + " && claude" + (" --resume " + sid if sid else "") + (" --fork-session" if sid and fork else "")
+        args = ["newbg" if bg else "new", cmd]
     try:
         r = subprocess.run(["osascript", "-", *args], input=LAUNCH_SCRIPT, capture_output=True, text=True, timeout=15)
     except Exception as e:
@@ -972,7 +1016,7 @@ def launch(cwd, sid):
     out = (r.stdout or "").strip()
     if r.returncode != 0 or out != "ok":
         return False, (r.stderr or out or "failed").strip()[:200]
-    return True, "focused" if tty else ("resumed" if sid else "started")
+    return True, "focused" if tty else ("cloned" if fork else ("resumed" if sid else "started"))
 
 
 # ---------- permission prompts: read the iTerm2 screen, answer with one key ----------
@@ -1597,7 +1641,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         if self.headers.get("Host", "") not in ALLOWED_HOSTS:
             return self.send_error(403, "bad host")
-        if urlparse(self.path).path not in ("/prompt", "/launch", "/answer", "/delete-session", "/open"):
+        if urlparse(self.path).path not in ("/prompt", "/launch", "/answer", "/delete-session", "/open", "/clone"):
             return self.send_error(404, "not found")
         if not secrets.compare_digest(self.headers.get("X-Viewer-Token", ""), TOKEN):
             return self.send_json({"error": "bad token"}, 403)
@@ -1608,6 +1652,12 @@ class Handler(SimpleHTTPRequestHandler):
             body = json.loads(self.rfile.read(n) or b"{}")
         except Exception:
             return self.send_json({"error": "bad request"}, 400)
+        if urlparse(self.path).path == "/clone":
+            try:
+                code, res = clone_session(str(body.get("sid", "")))
+            except Exception as e:
+                code, res = 500, {"error": str(e)[:200]}
+            return self.send_json(res, code)
         if urlparse(self.path).path == "/delete-session":
             try:
                 code, res = delete_session(str(body.get("sid", "")))
@@ -1618,7 +1668,7 @@ class Handler(SimpleHTTPRequestHandler):
             code, res = open_in(str(body.get("cwd", "")), str(body.get("app", "")), str(body.get("sid", "") or ""))
             return self.send_json(res, code)
         if urlparse(self.path).path == "/launch":
-            ok, info = launch(str(body.get("cwd", "")), str(body.get("sid", "")))
+            ok, info = launch(str(body.get("cwd", "")), str(body.get("sid", "")), bool(body.get("bg")), bool(body.get("fork")))
             return self.send_json({"ok": True, "how": info} if ok else {"error": info}, 200 if ok else 400)
         if urlparse(self.path).path == "/answer":
             ok, err, code = answer_permission(str(body.get("sid", "")), body.get("keys") or body.get("key") or [],
