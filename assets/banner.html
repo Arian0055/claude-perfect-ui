@@ -1,0 +1,65 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:Vz;src:url("file:///Users/hamed/Library/Fonts/Vazirmatn[wght].ttf");font-weight:100 900}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1600px;height:560px;overflow:hidden}
+body{background:radial-gradient(1200px 500px at 85% 0%,#2a1f0f 0%,transparent 60%),radial-gradient(900px 500px at 0% 100%,#101a33 0%,transparent 60%),#0b0e16;
+  font-family:Vz,sans-serif;color:#e9ecf3;display:flex;align-items:center;gap:56px;padding:0 64px}
+.brand{width:430px;flex:none}
+.logo{font-weight:900;font-size:76px;color:#E8B86B;letter-spacing:-1px;line-height:1}
+.fa{direction:rtl;font-weight:800;font-size:40px;margin-top:18px;color:#fff;line-height:1.35}
+.en{font-size:21px;color:#a9b0c0;margin-top:14px;line-height:1.5}
+.chips{display:flex;gap:10px;margin-top:22px}
+.chip{font-size:15px;padding:6px 12px;border-radius:999px;border:1px solid #3a3f52;color:#cfd4e0}
+.pane{flex:1;height:330px;border-radius:14px;border:1px solid #2a2f40;background:#11151f;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.bar{height:36px;display:flex;align-items:center;gap:8px;padding:0 14px;background:#171c28;border-bottom:1px solid #2a2f40;font-size:14px;color:#8b93a7}
+.dot{width:11px;height:11px;border-radius:50%}
+.bar b{margin-inline-start:8px;font-weight:600}
+.body{padding:20px 22px;flex:1;font-size:21px;line-height:1.75}
+.term .body{font-family:"DejaVu Sans Mono for Powerline",monospace;font-size:18px;color:#c6cbd6}
+.term .p{color:#7ee787}
+.broken{direction:ltr;unicode-bidi:bidi-override}.broken span{display:inline-block;margin-right:1px}
+.bad{color:#ff7b72;font-size:15px;margin-top:14px;font-family:Vz}
+.view .body{direction:rtl}
+.msg{background:#1a2030;border:1px solid #2b3246;border-radius:12px;padding:14px 18px}
+code{direction:ltr;unicode-bidi:isolate;font-family:"DejaVu Sans Mono for Powerline",monospace;font-size:17px;background:#0b0e16;border:1px solid #2b3246;border-radius:6px;padding:1px 7px;color:#E8B86B}
+.good{color:#7ee787;font-size:15px;margin-top:14px}
+.arrow{flex:none;font-size:40px;color:#E8B86B;margin:0 -30px}
+</style></head><body>
+<div class="brand">
+  <div class="logo">claude-rtl</div>
+  <div class="fa">فارسی، درست و زنده</div><div class="fa" style="font-size:24px;font-weight:500;margin-top:6px;color:#cfd4e0">نمایشگر راست‌به‌چپ برای <bdi>Claude Code</bdi></div>
+  <div class="en">Live right-to-left viewer for Claude Code.</div>
+  <div class="chips"><span class="chip">فارسی</span><span class="chip">العربية</span><span class="chip">עברית</span><span class="chip">100% local</span></div>
+</div>
+
+<div class="pane term">
+  <div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><b>Terminal</b></div>
+  <div class="body">
+    <div><span class="p">❯</span> claude</div>
+    <div class="broken" data-t="فایل config.json رو درست کردم و تست‌ها پاس شدن"></div>
+    <div class="broken" data-t="حالا سرور رو روی پورت 8787 اجرا کن"></div>
+    <div class="broken" data-t="ممنون، عالی شد"></div>
+    <div class="bad">✗ wrong direction · letters not joined · hard to read</div>
+  </div>
+</div>
+
+<div class="arrow">→</div>
+
+<div class="pane view">
+  <div class="bar" style="direction:ltr"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><b>127.0.0.1:8787</b></div>
+  <div class="body">
+    <div class="msg">فایل <code>config.json</code> رو درست کردم و تست‌ها پاس شدن ✅<br>حالا سرور رو روی پورت <code>8787</code> اجرا کن.</div>
+    <div class="msg" style="margin-top:12px;background:#2a2112;border-color:#4a3a1c;width:fit-content">ممنون، عالی شد 🙏</div>
+    <div class="good" style="direction:ltr;text-align:left">✓ right-to-left · joined letters · code stays LTR</div>
+  </div>
+</div>
+
+<script>
+// fake the terminal bug: letters split apart and order reversed
+document.querySelectorAll('.broken').forEach(el=>{
+  [...el.dataset.t].forEach(ch=>{const s=document.createElement('span');s.textContent=(ch===' '?String.fromCharCode(160):ch)+String.fromCharCode(8204);el.appendChild(s)});
+});
+</script>
+</body></html>

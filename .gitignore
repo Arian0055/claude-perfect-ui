@@ -5,3 +5,7 @@ __pycache__/
 *.log
 .DS_Store
 .claude/
+macapp/.build/
+macapp/*.app
+*.zip
+.playwright-mcp/

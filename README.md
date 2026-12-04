@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://trapay.net/images/oss/claude-rtl-banner.jpg" alt="claude-rtl — live right-to-left viewer for Claude Code" title="claude-rtl" width="100%">
+<img src="https://trapay.net/images/oss/claude-rtl-banner.png" alt="claude-rtl — broken Persian in the terminal vs clean RTL Persian in the viewer" title="claude-rtl" width="100%">
 
 # 🌙 claude-rtl
 
@@ -18,6 +18,7 @@ and shows them **right-to-left**, with code and English kept left-to-right.
 
 [✨ Features](#-features) ·
 [🚀 Quick start](#-quick-start) ·
+[🍏 Mac app](#-mac-app) ·
 [⚙️ How it works](#️-how-it-works) ·
 [🔧 Config](#-config) ·
 [❓ FAQ](#-faq)
@@ -98,6 +99,33 @@ Open the viewer, then start a Claude Code session. 🎉
 ```bash
 open http://127.0.0.1:8787
 ```
+
+## 🍏 Mac app
+
+**Claude View** is a small native macOS app (Swift + WebKit) that opens the viewer in its own window. You don't need a browser tab.
+
+- 🪟 Own window that remembers its size and place
+- ↔️ One-click toggle between wide and narrow (500px) width
+- 🔄 `⌘R` reload, `⇧⌘R` hard reload, plus copy/paste and back/forward swipe
+- 🪶 About 600 KB, macOS 12+
+
+**Download:** grab `Claude-View-macOS.zip` from [Releases](https://github.com/hpakdaman/claude-rtl/releases), unzip it, and move it to `/Applications`.
+
+The app is ad-hoc signed, not notarized. On first launch, right-click it and choose **Open**, or run:
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Claude View.app"
+```
+
+**Or build it yourself** (needs Xcode command line tools):
+
+```bash
+cd ~/Sites/claude-rtl/macapp
+./build-app.sh
+cp -R "Claude View.app" /Applications/
+```
+
+> The app only shows the viewer. Keep `watcher.py` and the web server running (see below).
 
 <details>
 <summary><b>🍏 Run it forever on macOS (launchd)</b></summary>
@@ -194,6 +222,8 @@ flowchart LR
 | 🗑️ `extract.sh` | Old bash version of the hook. Not used. |
 | 🔧 `config.json` | Settings. |
 | 🧩 `system/` | Example launchd plists, hook config, and shell aliases. |
+| 🍏 `macapp/` | Source of the **Claude View** macOS app (Swift Package + build script). |
+| 🖼️ `assets/` | Banner image and the HTML it is rendered from. |
 
 </details>
 
