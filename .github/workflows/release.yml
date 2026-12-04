@@ -33,7 +33,7 @@ jobs:
             out="dist/claude-perfect-ui-$os-$arch"; flags="-s -w"
             if [ "$os" = windows ]; then out="$out.exe"; flags="$flags -H windowsgui"; fi
             GOOS=$os GOARCH=$arch go build -trimpath \
-              -ldflags "$flags -X github.com/hpakdaman/claude-perfect-ui/internal/app.Version=$VER" \
+              -ldflags "$flags -X github.com/pakdamanit/claude-perfect-ui/internal/app.Version=$VER" \
               -o "$out" ./cmd/claude-perfect-ui
           done
           cd dist && sha256sum * > checksums.txt && cat checksums.txt

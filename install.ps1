@@ -1,10 +1,10 @@
 # claude-perfect-ui installer for Windows (PowerShell 5.1+).
 #
-#   irm https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/pakdamanit/claude-perfect-ui/main/install.ps1 | iex
 #   .\install.ps1                 (from a local clone: builds the clone with Go when Go is installed)
 #
 # With flags from the web:
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/install.ps1))) -Uninstall
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/pakdamanit/claude-perfect-ui/main/install.ps1))) -Uninstall
 #
 # Installs one small program (no Python, no Node) and starts it at login. Re-run it to update.
 #   -Yes          no questions (there are none on Windows; kept for parity)
@@ -32,7 +32,7 @@ $script:RtlSelfDir = $PSScriptRoot
 function Invoke-ClaudePerfectUi {
     param($Opt)
 
-    $Repo      = 'hpakdaman/claude-perfect-ui'
+    $Repo      = 'pakdamanit/claude-perfect-ui'
     $RepoUrl   = "https://github.com/$Repo"
     $Port      = if ($env:RTL_VIEWER_PORT) { $env:RTL_VIEWER_PORT } else { '8787' }
     $Url       = "http://127.0.0.1:$Port"

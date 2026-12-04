@@ -15,8 +15,8 @@ import (
 	"os"
 	"path/filepath"
 
-	claudeperfectui "github.com/hpakdaman/claude-perfect-ui"
-	"github.com/hpakdaman/claude-perfect-ui/internal/app"
+	claudeperfectui "github.com/pakdamanit/claude-perfect-ui"
+	"github.com/pakdamanit/claude-perfect-ui/internal/app"
 )
 
 const usage = `claude-perfect-ui %s — Claude Code sessions in your browser (http://127.0.0.1:%d)

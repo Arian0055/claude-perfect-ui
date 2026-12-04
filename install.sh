@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # claude-perfect-ui installer for macOS and Linux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/pakdamanit/claude-perfect-ui/main/install.sh | bash
 #   ./install.sh                 (from a local clone: builds the clone with Go, no download)
 #
 # Installs one small program (no Python, no Node) and runs it as a background service.
@@ -17,7 +17,7 @@
 # Env: CLAUDE_PERFECT_UI_VERSION=v1.2.3 to install one release (default: the latest).
 set -euo pipefail
 
-REPO="hpakdaman/claude-perfect-ui"
+REPO="pakdamanit/claude-perfect-ui"
 REPO_URL="https://github.com/$REPO"
 APP_NAME="Claude Perfect UI.app"
 PORT="${RTL_VIEWER_PORT:-8787}"

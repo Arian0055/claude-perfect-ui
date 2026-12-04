@@ -16,7 +16,7 @@ import (
 	"unicode/utf8"
 )
 
-// Version is set at build time: -ldflags "-X github.com/hpakdaman/claude-perfect-ui/internal/app.Version=1.2.0"
+// Version is set at build time: -ldflags "-X github.com/pakdamanit/claude-perfect-ui/internal/app.Version=1.2.0"
 var Version = "dev"
 
 var (

@@ -93,13 +93,13 @@ One command. It only needs Claude Code.
 **🍏 macOS / 🐧 Linux**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/pakdamanit/claude-perfect-ui/main/install.sh | bash
 ```
 
 **🪟 Windows (PowerShell)**
 
 ```powershell
-irm https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/pakdamanit/claude-perfect-ui/main/install.ps1 | iex
 ```
 
 Then start a Claude Code session and open **http://127.0.0.1:8787**. 🎉
@@ -123,14 +123,14 @@ What the installer does:
 Run from a clone (builds that folder with [Go](https://go.dev/dl) if you have it, and links the web files so your edits show on reload):
 
 ```bash
-git clone https://github.com/hpakdaman/claude-perfect-ui.git && cd claude-perfect-ui
+git clone https://github.com/pakdamanit/claude-perfect-ui.git && cd claude-perfect-ui
 ./install.sh            # Windows: .\install.ps1
 ```
 
 Pass options after `bash -s --`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/install.sh | bash -s -- --no-app --no-aliases
+curl -fsSL https://raw.githubusercontent.com/pakdamanit/claude-perfect-ui/main/install.sh | bash -s -- --no-app --no-aliases
 ```
 
 | Option (sh) | Option (PowerShell) | Does |
@@ -146,11 +146,11 @@ curl -fsSL https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/in
 Uninstall:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/pakdamanit/claude-perfect-ui/main/install.sh | bash -s -- --uninstall
 ```
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/install.ps1))) -Uninstall
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/pakdamanit/claude-perfect-ui/main/install.ps1))) -Uninstall
 ```
 
 Session data stays in `~/.claude/claude-perfect-ui/` unless you add `--purge`.
@@ -203,7 +203,7 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 <br>
 
-Download the program for your system from [Releases](https://github.com/hpakdaman/claude-perfect-ui/releases) (or build it: `go build ./cmd/claude-perfect-ui`), then run it:
+Download the program for your system from [Releases](https://github.com/pakdamanit/claude-perfect-ui/releases) (or build it: `go build ./cmd/claude-perfect-ui`), then run it:
 
 ```bash
 ./claude-perfect-ui            # 👀 follow transcripts + 🌐 serve the viewer on 127.0.0.1:8787
