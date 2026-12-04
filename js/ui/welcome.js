@@ -50,7 +50,7 @@ export function Welcome(){
         </button>`)}
       </div>
       <div class="wl-row"><span>${t('Theme')}</span><${Pick} k="theme" opts=${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]}/></div>
-      <div class="wl-row"><span>${t('Tabs position')}</span><${Pick} k="tabsPos" opts=${[['top', 'Top'], ['side', 'Sidebar']]}/></div>
+      ${window.TABS_TOP_ENABLED !== false && html`<div class="wl-row"><span>${t('Tabs position')}</span><${Pick} k="tabsPos" opts=${[['top', 'Top'], ['side', 'Sidebar']]}/></div>`}
       <button class="wl-go" onClick=${done}>${t('Start')}</button>
     </div>
   </div>`;

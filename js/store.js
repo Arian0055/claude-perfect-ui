@@ -27,6 +27,8 @@ const DEFAULTS = { autoScroll:true, showTools:true, wide:true, fontSize:17, show
   groupTools:true, autoHide:true, collapseCode:true, expandReports:false, lineH:'normal', groupTabs:true, pageSize:10, lang:'en',
   sound:false, soundVol:'med', soundDone:true, soundAsk:true, soundWhen:'always', notify:false, notifyAway:true, tabsPos:'side', theme:'system' };
 Object.entries(DEFAULTS).forEach(([k, d]) => Store.define(k, d));
+// TEMP: tabs position locked to sidebar (setting hidden, key B off). Set true to bring "Top" back.
+window.TABS_TOP_ENABLED = false;
 
 // app state (not saved)
 Store.define('current', null);    // selected main session id

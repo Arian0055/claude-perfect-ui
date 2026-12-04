@@ -17,7 +17,7 @@ const Sidebar = (() => {
   const hdr = document.querySelector('header.top'), tabs = document.getElementById('tabs');
   const phone = matchMedia('(max-width:760px)');
   // before settings load (first paint), read the saved choice directly so the page never jumps
-  let mode = (() => { try { return (JSON.parse(localStorage.getItem('faview') || '{}') || {}).tabsPos; } catch (e) { return ''; } })() !== 'top'; // sidebar is the default
+  let mode = (() => { try { return (JSON.parse(localStorage.getItem('faview') || '{}') || {}).tabsPos; } catch (e) { return ''; } })() !== 'top' || !TABS_TOP_ENABLED; // sidebar is the default
   let uiLang = (() => { try { return (JSON.parse(localStorage.getItem('faview') || '{}') || {}).lang; } catch (e) { return ''; } })() || 'en';
 
   const SK_TOP = tabs.innerHTML;   // the header's tab-shaped placeholders (from index.html)

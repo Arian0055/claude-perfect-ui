@@ -49,7 +49,7 @@ const SWITCHES_BEH = [
   ['autoHide', 'Hide top bar on scroll', 'Bar hides while you scroll down'],
 ];
 const KEYS = [['J', 'Next prompt of yours'], ['K', 'Previous prompt of yours'], ['T', 'Show / hide tool calls'],
-  ['G', 'Jump to latest message'], ['B', 'Tabs: top / sidebar'],['+ −', 'Text size'], ['?', 'Open settings'], ['Esc', 'Close panel / preview']];
+  ['G', 'Jump to latest message'], ...(window.TABS_TOP_ENABLED !== false ? [['B', 'Tabs: top / sidebar']] : []),['+ −', 'Text size'], ['?', 'Open settings'], ['Esc', 'Close panel / preview']];
 // ---- sounds (js/sound.js plays them) ----
 const PLAY = '<path d="M8 5v14l11-7z"/>';
 const TestBtn = ({ name, label }) => html`<button class="snd-test" aria-label=${t('Test sound') + ': ' + t(label)} title=${t('Test sound')}
@@ -130,9 +130,9 @@ function Panel(){
       </section>
       <section><h4>${t('Messages')}</h4>${SWITCHES_MSG.map(([k, a, b]) => html`<${Switch} k=${k} title=${a} hint=${b}/>`)}</section>
       <section><h4>${t('Behavior')}</h4>
-        <${Row} title="Tabs position" hint="Session tabs on top or in a side list. Key: B">
+        ${window.TABS_TOP_ENABLED !== false && html`<${Row} title="Tabs position" hint="Session tabs on top or in a side list. Key: B">
           <${Seg} k="tabsPos" label="Tabs position" opts=${[['top', 'Top'], ['side', 'Sidebar']]}/>
-        </${Row}>
+        </${Row}>`}
         ${SWITCHES_BEH.map(([k, a, b]) => html`<${Switch} k=${k} title=${a} hint=${b}/>`)}
         <${Row} title="Messages per page" hint="How many load before “Show older”">
           <${Seg} k="pageSize" label="Messages per page" opts=${[[10, '10'], [20, '20'], [50, '50']]}/>

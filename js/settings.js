@@ -7,7 +7,7 @@ const RETABS=new Set(['groupTabs','lang']);
 function saveSettings(){ const o={}; Object.keys(DEFAULTS).forEach(k=>o[k]=Store.get(k)); try{ localStorage.setItem('faview', JSON.stringify(o)); }catch(e){} }
 function loadSettings(){ try{ const s=JSON.parse(localStorage.getItem('faview')||'null'); if(!s) return;
   if (!localStorage.getItem('faview-wide2')){ delete s.wide; localStorage.setItem('faview-wide2','1'); }   // once: wide became the default
-  Object.keys(DEFAULTS).forEach(k=>{ if (s[k]!==undefined && typeof s[k]===typeof DEFAULTS[k]) Store.set(k,s[k]); }); }catch(e){} }
+  Object.keys(DEFAULTS).forEach(k=>{ if (k==='tabsPos' && !TABS_TOP_ENABLED) return; if (s[k]!==undefined && typeof s[k]===typeof DEFAULTS[k]) Store.set(k,s[k]); }); }catch(e){} }
 function setOpt(k,v){ Store.set(k,v); }
 function resetSettings(){ Object.entries(DEFAULTS).forEach(([k,v])=>Store.set(k,v)); flash(tr('Settings reset')); }
 // apply settings to the page: body classes, CSS vars, renderer config
@@ -87,7 +87,7 @@ function initControls(){
       KeyJ:()=>jumpPrompt(1), KeyK:()=>jumpPrompt(-1),
       KeyT:()=>{ setOpt('showTools',!showTools); flash(showTools?'Tool calls shown':'Tool calls hidden'); },
       KeyG:()=>goLatest(),
-      KeyB:()=>{ tabsPos = tabsPos==='side' ? 'top' : 'side'; flash(tr(tabsPos==='side'?'Tabs in sidebar':'Tabs on top')); },
+      KeyB:()=>{ if (!TABS_TOP_ENABLED) return; tabsPos = tabsPos==='side' ? 'top' : 'side'; flash(tr(tabsPos==='side'?'Tabs in sidebar':'Tabs on top')); },
       Equal:()=>setFont(fontSize+1), NumpadAdd:()=>setFont(fontSize+1), Minus:()=>setFont(fontSize-1), NumpadSubtract:()=>setFont(fontSize-1),
       Slash:()=>{ if (e.shiftKey) toggleSettings(); },
     }[c];
