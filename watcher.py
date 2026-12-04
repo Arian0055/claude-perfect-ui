@@ -59,33 +59,6 @@ def _diff(old, new):
     if not lines:       return _fence("diff", "\n".join(" " + l for l in n))  # no textual change
     return _fence("diff", "\n".join(lines))
 
-def _tool_use_md(block):
-    """Render a tool_use block as readable markdown so the diffs/code I write
-    actually appear in fa-view (they're tool_use events, not text — that's why
-    'you change code but I don't see them')."""
-    name = block.get("name", "tool")
-    inp = block.get("input") or {}
-    if name in ("Edit", "Update"):
-        path = inp.get("file_path", "")
-        old = inp.get("old_string", ""); new = inp.get("new_string", "")
-        return f"**✏️ Edit** `{path}`\n\n" + _diff(old, new)
-    if name in ("Write",):
-        path = inp.get("file_path", "")
-        return f"**📝 Write** `{path}`\n\n" + _fence(_lang_for(path), inp.get("content", ""))
-    if name in ("Bash",):
-        cmd = inp.get("command", "")
-        return f"**💻 Bash**\n\n" + _fence("bash", cmd)
-    if name in ("Read", "Glob", "Grep"):
-        q = inp.get("file_path") or inp.get("pattern") or inp.get("path") or ""
-        return f"*{name}* `{q}`"
-    # generic: show the tool + its input compactly
-    try:
-        pretty = json.dumps(inp, ensure_ascii=False, indent=2)
-    except Exception:
-        pretty = str(inp)
-    if len(pretty) > 1200: pretty = pretty[:1200] + "\n…"
-    return f"*{name}*\n\n" + _fence("json", pretty)
-
 import re
 # The model sometimes writes the tool-call SYNTAX as plain TEXT instead of a real
 # tool_use event (a model glitch). It then shows up raw in the viewer:
@@ -114,104 +87,292 @@ def _clean_leaked_invokes(text):
         return f"*{name}*\n\n" + _fence("json", body)
     return _INVOKE_RE.sub(repl, text)
 
-def extract_text(msg):
-    content = (msg or {}).get("message", {}).get("content")
+FORMAT = 2   # bump -> every live session .md is rebuilt from its transcript
+
+def _marker(role, ts, **attrs):
+    """One event header line: <<<FAVIEW:role|ts|{json attrs}>>>
+    '>' is escaped inside the JSON so the closing >>> is unambiguous."""
+    a = {k: v for k, v in attrs.items() if v not in (None, "", 0, False)}
+    js = json.dumps(a, ensure_ascii=False, separators=(",", ":")).replace(">", "\\u003e") if a else ""
+    return f"<<<FAVIEW:{role}|{ts}|{js}>>>"
+
+def _event(role, ts, body="", **attrs):
+    body = (body or "").strip("\n").replace("\n<<<FAVIEW:", "\n <<<FAVIEW:")
+    if body.startswith("<<<FAVIEW:"): body = " " + body
+    return _marker(role, ts, **attrs) + "\n" + body
+
+def _first_line(s, n=120):
+    s = (s or "").strip()
+    s = s.splitlines()[0].strip() if s else ""
+    return s[:n] + ("…" if len(s) > n else "")
+
+_SALIENT = ("url", "query", "q", "selector", "uid", "text", "description", "prompt",
+            "path", "file_path", "name", "function", "script", "code", "command", "reason")
+
+def _tool_event(block, ts, **extra):
+    """A tool_use block -> one 'tool' event: short title in the header (shown on
+    the collapsed row), details in the body (shown when the row is opened)."""
+    name = block.get("name", "tool")
+    inp = block.get("input") or {}
+    a = dict(extra); a["name"] = name; a["tid"] = block.get("id", "")
+    body = ""
+    if name in ("Edit", "Update"):
+        a["title"] = inp.get("file_path", "")
+        body = _diff(inp.get("old_string", ""), inp.get("new_string", ""))
+        a["add"] = sum(1 for l in body.splitlines() if l.startswith("+"))
+        a["del"] = sum(1 for l in body.splitlines() if l.startswith("-"))
+    elif name == "Write":
+        path = inp.get("file_path", ""); content = inp.get("content", "") or ""
+        a["title"] = path; a["lines"] = content.count("\n") + 1 if content else 0
+        body = _fence(_lang_for(path), content)
+    elif name == "Bash":
+        cmd = inp.get("command", "") or ""
+        a["title"] = inp.get("description") or _first_line(cmd)
+        if inp.get("run_in_background"): a["bg"] = 1
+        body = _fence("bash", cmd)
+    elif name in ("Read", "Glob", "Grep"):
+        q = inp.get("file_path") or inp.get("pattern") or inp.get("path") or ""
+        if name == "Grep" and inp.get("path"): q += "  in " + inp["path"]
+        a["title"] = q
+    elif name in ("Agent", "Task"):
+        a["title"] = inp.get("description", ""); a["sub"] = inp.get("subagent_type", "")
+        body = inp.get("prompt", "")
+    elif name == "SendMessage":
+        a["title"] = "to " + str(inp.get("to", "")) + (" · " + inp["summary"] if inp.get("summary") else "")
+        body = str(inp.get("message", ""))
+    elif name == "Skill":
+        a["title"] = (inp.get("skill", "") + " " + _first_line(inp.get("args", ""), 80)).strip()
+    elif name == "AskUserQuestion":
+        qs = inp.get("questions") or []
+        a["title"] = " · ".join(q.get("header") or _first_line(q.get("question"), 40) for q in qs if isinstance(q, dict))
+        out = []
+        for q in qs:
+            if not isinstance(q, dict): continue
+            out.append("**" + str(q.get("question", "")) + "**")
+            for o in q.get("options") or []:
+                if isinstance(o, dict):
+                    out.append("- **" + str(o.get("label", "")) + "**" + (" — " + str(o["description"]) if o.get("description") else ""))
+            out.append("")
+        body = "\n".join(out)
+    elif name == "TodoWrite":
+        todos = inp.get("todos") or []
+        a["title"] = f"{len(todos)} items"
+        mark = {"completed": "[x]", "in_progress": "[~]"}
+        body = "\n".join(f"- {mark.get(t.get('status'), '[ ]')} {t.get('content', '')}" for t in todos if isinstance(t, dict))
+    elif name == "TaskCreate":
+        a["title"] = inp.get("subject", ""); body = inp.get("description", "") or ""
+    elif name == "TaskUpdate":
+        a["title"] = "#" + str(inp.get("taskId", "")) + (" → " + inp["status"] if inp.get("status") else "")
+    elif name == "Workflow":
+        a["title"] = inp.get("name") or "inline script"
+        s = inp.get("script") or ""
+        body = _fence("javascript", s[:6000] + ("\n// …" if len(s) > 6000 else ""))
+    else:
+        for k in _SALIENT:
+            v = inp.get(k)
+            if isinstance(v, str) and v.strip():
+                a["title"] = _first_line(v); break
+        if inp:
+            try: pretty = json.dumps(inp, ensure_ascii=False, indent=2)
+            except Exception: pretty = str(inp)
+            if len(pretty) > 2000: pretty = pretty[:2000] + "\n…"
+            body = _fence("json", pretty)
+    if isinstance(a.get("title"), str): a["title"] = a["title"][:200]
+    return _event("tool", ts, body, **a)
+
+def _result_text(b):
+    c = b.get("content")
+    if isinstance(c, str): return c
+    if isinstance(c, list):
+        return "\n".join(x.get("text", "") for x in c if isinstance(x, dict) and x.get("type") == "text")
+    return ""
+
+def events_from(ev):
+    """One transcript line -> list of viewer events (strings)."""
+    t = ev.get("type"); ts = ev.get("timestamp", "") or ""
+    msg = ev.get("message") or {}
+    content = msg.get("content")
+    out = []
+    if t == "assistant":
+        mid = msg.get("id", ""); tok = (msg.get("usage") or {}).get("output_tokens", 0)
+        if isinstance(content, str): content = [{"type": "text", "text": content}]
+        for c in content or []:
+            if not isinstance(c, dict): continue
+            if c.get("type") == "text" and (c.get("text") or "").strip():
+                out.append(_event("assistant", ts, _clean_leaked_invokes(c["text"]), id=mid, out=tok))
+            elif c.get("type") == "tool_use":
+                out.append(_tool_event(c, ts, id=mid, out=tok))
+        return out
+    if t != "user": return out
+    # who really sent this "user" line? (the harness also injects agent reports,
+    # task notifications, skill docs and compaction summaries as user lines)
+    origin = ev.get("origin") or {}
+    attrs = {}
+    if origin.get("kind") == "peer":
+        attrs = {"kind": "agent", "from": origin.get("from", ""), "name": origin.get("name", "")}
+    elif origin.get("kind") == "task-notification": attrs = {"kind": "task"}
+    elif ev.get("isCompactSummary"): attrs = {"kind": "compact"}
+    elif ev.get("isMeta"): attrs = {"kind": "meta"}
     if isinstance(content, str):
-        return content
-    if not isinstance(content, list):
-        return ""
-    parts = []
-    for c in content:
+        if content.strip(): out.append(_event("user", ts, content, **attrs))
+        return out
+    texts = []
+    for c in content or []:
         if not isinstance(c, dict): continue
-        t = c.get("type")
-        if t == "text":
-            if c.get("text"): parts.append(_clean_leaked_invokes(c["text"]))
-        elif t == "tool_use":
-            md = _tool_use_md(c)
-            if md: parts.append(md)
-        # tool_result (user events) left out on purpose — too noisy, mostly file dumps
-    return "\n\n".join(p for p in parts if p)
+        if c.get("type") == "text" and (c.get("text") or "").strip():
+            texts.append(c["text"])
+        elif c.get("type") == "tool_result":
+            # results are mostly file dumps -> skipped. Kept: failures + question answers.
+            tur = ev.get("toolUseResult")
+            if c.get("is_error"):
+                txt = _result_text(c).strip()
+                if len(txt) > 1500: txt = txt[:1500] + "\n…"
+                out.append(_event("result", ts, _fence("", txt), **{"for": c.get("tool_use_id", ""), "err": 1}))
+            elif isinstance(tur, dict) and tur.get("answers"):
+                ans = tur["answers"]
+                items = ans.items() if isinstance(ans, dict) else enumerate(ans)
+                body = "**Answer**\n\n" + "\n".join(f"- {k}: **{v}**" for k, v in items)
+                out.append(_event("result", ts, body, **{"for": c.get("tool_use_id", ""), "ans": 1}))
+    if texts: out.append(_event("user", ts, "\n\n".join(texts), **attrs))
+    return out
 
-def count_tokens(tp):
-    """Sum output tokens for a session (the meaningful 'work' number).
-    Reads only the tail — usage accumulates, last assistant msg has near-total,
-    but output tokens are per-message so we sum them. Cheap: tail scan."""
-    out_tok = 0
-    try:
-        with open(tp, "r", encoding="utf-8", errors="replace") as f:
-            for line in f:
-                try: ev = json.loads(line)
-                except Exception: continue
-                u = (ev.get("message") or {}).get("usage")
-                if u: out_tok += u.get("output_tokens", 0)
-    except Exception:
-        pass
-    return out_tok
+def read_new(tp, off):
+    """Parsed JSON events past byte offset `off`. Stops at the last full line, so
+    a line that is still being written is picked up next cycle, never lost."""
+    with open(tp, "rb") as f:
+        f.seek(off); data = f.read()
+    end = data.rfind(b"\n")
+    if end < 0: return [], off
+    evs = []
+    for line in data[:end].split(b"\n"):
+        line = line.strip()
+        if not line: continue
+        try: evs.append(json.loads(line.decode("utf-8", "replace")))
+        except Exception: continue
+    return evs, off + end + 1
 
-# cache token counts by (sid, size) so we don't re-scan unchanged files
-_tok_cache = {}
-def tokens_cached(tp, sid):
+# ---- token stats: incremental, in memory (first sight = one full scan) ----
+# The transcript repeats the same assistant message (same id, same usage) once
+# per content block, so tokens must be counted per message id, not per line.
+_stats = {}
+def stats(tp, key):
+    st = _stats.get(key)
     try: size = os.path.getsize(tp)
-    except Exception: return _tok_cache.get(sid, (0,0))[1]
-    c = _tok_cache.get(sid)
-    if c and c[0] == size: return c[1]
-    t = count_tokens(tp)
-    _tok_cache[sid] = (size, t)
-    return t
+    except Exception: return st or {}
+    if not st or size < st["off"]:
+        st = _stats[key] = {"off": 0, "out": {}, "resp": {}, "tok": 0, "last": 0,
+                            "ctx": 0, "tools": 0, "title": "", "cwd": ""}
+    if size == st["off"]: return st
+    evs, st["off"] = read_new(tp, st["off"])
+    for ev in evs:
+        t = ev.get("type")
+        if t == "ai-title":
+            st["title"] = ev.get("aiTitle") or st["title"]; continue
+        if not st["cwd"] and ev.get("cwd"): st["cwd"] = ev["cwd"]
+        msg = ev.get("message") or {}; content = msg.get("content")
+        if t == "user":
+            # only a REAL human prompt starts a new response (not agent reports,
+            # task notifications, skill docs or compaction summaries)
+            kind = (ev.get("origin") or {}).get("kind", "human")
+            human = kind == "human" and not ev.get("isMeta") and not ev.get("isCompactSummary")
+            is_prompt = isinstance(content, str) or any(
+                isinstance(c, dict) and c.get("type") == "text" for c in content or [])
+            if human and is_prompt: st["resp"] = {}  # a new response starts here
+        elif t == "assistant":
+            u = msg.get("usage") or {}; mid = msg.get("id") or ev.get("uuid")
+            o = u.get("output_tokens", 0)
+            st["out"][mid] = o; st["resp"][mid] = o
+            st["ctx"] = (u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0)
+                         + u.get("cache_creation_input_tokens", 0)) or st["ctx"]
+            if isinstance(content, list):
+                st["tools"] += sum(1 for c in content if isinstance(c, dict) and c.get("type") == "tool_use")
+    st["tok"] = sum(st["out"].values()); st["last"] = sum(st["resp"].values())
+    return st
 
-def project_label(transcript_path):
-    # transcript lives in ~/.claude/projects/<slug>/<sid>.jsonl ; slug is cwd with / and . -> -
-    slug = os.path.basename(os.path.dirname(transcript_path))
-    # take the last path-ish segment of the slug as a friendly label
+def project_label(tp, st):
+    if st.get("cwd"): return os.path.basename(st["cwd"].rstrip("/")) or st["cwd"]
+    slug = os.path.basename(os.path.dirname(tp))
     parts = [p for p in slug.split("-") if p]
     return parts[-1] if parts else slug
 
-def process(tp, max_lines):
-    sid = os.path.splitext(os.path.basename(tp))[0]
-    md_file  = os.path.join(DIR, f"{sid}.md")
-    off_file = os.path.join(OFF, f"{sid}.offset")
-
-    prev = 0
+def process(tp, key, max_lines):
+    """Append the new events of transcript `tp` to sessions/<key>.md."""
+    md_file  = os.path.join(DIR, f"{key}.md")
+    off_file = os.path.join(OFF, f"{key}.offset")
+    prev = -1
     try:
-        with open(off_file) as f: prev = int(f.read().strip() or 0)
-    except Exception: prev = 0
-
+        with open(off_file) as f: ver, _, num = f.read().strip().partition(":")
+        if ver == str(FORMAT): prev = int(num or 0)
+    except Exception: prev = -1
     size = os.path.getsize(tp)
-    if size < prev or not os.path.exists(md_file):
+    if prev < 0 or size < prev or not os.path.exists(md_file):
         prev = 0
         open(md_file, "w").close()
+        try: os.remove(os.path.join(ARC, f"{key}.md"))     # rebuilt from scratch
+        except OSError: pass
     if size == prev:
-        return None   # nothing new
+        return False
+    evs, new_off = read_new(tp, prev)
+    chunks = []
+    for ev in evs:
+        if ev.get("type") in ("user", "assistant"):
+            chunks.extend(events_from(ev))
+    with open(off_file, "w") as f: f.write(f"{FORMAT}:{new_off}")
+    if not chunks: return False
+    with open(md_file, "a", encoding="utf-8") as f:
+        f.write("".join(c + "\n\n" for c in chunks))
+    with open(md_file, "r", encoding="utf-8") as f: lines = f.readlines()
+    if len(lines) > max_lines:                              # archive overflow
+        over = len(lines) - max_lines
+        with open(os.path.join(ARC, f"{key}.md"), "a", encoding="utf-8") as a:
+            a.writelines(lines[:over])
+        with open(md_file, "w", encoding="utf-8") as f:
+            f.writelines(lines[over:])
+    return True
 
-    new_turns = []
-    with open(tp, "r", encoding="utf-8", errors="replace") as f:
-        f.seek(prev)
-        for line in f:
-            line = line.strip()
-            if not line: continue
-            try: ev = json.loads(line)
-            except Exception: continue
-            if ev.get("type") not in ("user", "assistant"): continue
-            txt = extract_text(ev)
-            if not txt or not txt.strip(): continue
-            ts = ev.get("timestamp", "") or ""
-            new_turns.append(f"<<<FAVIEW:{ev['type']}|{ts}>>>\n{txt}")
+def _write_atomic(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f: f.write(text)
+    os.replace(tmp, path)
 
-    with open(off_file, "w") as f: f.write(str(size))
+def _clean(s): return re.sub(r"[\t\r\n]+", " ", str(s or "")).strip()
 
-    if new_turns:
-        with open(md_file, "a", encoding="utf-8") as f:
-            for t in new_turns: f.write(t + "\n\n")
-        # archive overflow
-        with open(md_file, "r", encoding="utf-8") as f: lines = f.readlines()
-        if len(lines) > max_lines:
-            over = len(lines) - max_lines
-            with open(os.path.join(ARC, f"{sid}.md"), "a", encoding="utf-8") as a:
-                a.writelines(lines[:over])
-            with open(md_file, "w", encoding="utf-8") as f:
-                f.writelines(lines[over:])
-        return sid   # this session got new content
-    return None
+# ---- multi-agent: every subagent of a live session gets its own transcript ----
+def agent_files(tp):
+    d = tp[:-len(".jsonl")]
+    if not os.path.isdir(d): return []
+    files = glob.glob(os.path.join(d, "**", "agent-*.jsonl"), recursive=True)
+    def born(p):
+        s = os.stat(p); return getattr(s, "st_birthtime", s.st_mtime)
+    return sorted(files, key=born)
+
+_agents_written = {}
+def sync_agents(tp, sid, max_lines):
+    """Process each subagent transcript, write sessions/<sid>.agents.tsv.
+    Returns (agent count, running count, newest agent mtime, any changed)."""
+    rows = []; running = 0; newest = 0; changed = False; now = time.time()
+    for ap in agent_files(tp):
+        aid = os.path.basename(ap)[len("agent-"):-len(".jsonl")]
+        key = f"{sid}.agent-{aid}"
+        try:
+            if process(ap, key, max_lines): changed = True
+            mt = int(os.path.getmtime(ap)); st = stats(ap, key)
+        except Exception: continue
+        meta = {}
+        try:
+            with open(ap[:-len(".jsonl")] + ".meta.json") as f: meta = json.load(f)
+        except Exception: pass
+        fin = 1 if meta.get("finished") else 0
+        if not fin and now - mt < 60: running += 1
+        newest = max(newest, mt)
+        rows.append("\t".join([aid, _clean(meta.get("description")) or aid[:8], _clean(meta.get("agentType")),
+                               _clean(meta.get("pickedEffortModel")), str(mt), str(fin),
+                               str(st.get("tok", 0)), str(st.get("tools", 0)), _clean(meta.get("toolUseId"))]))
+    text = "\n".join(rows) + ("\n" if rows else "")
+    if rows and _agents_written.get(sid) != text:
+        _write_atomic(os.path.join(DIR, f"{sid}.agents.tsv"), text)
+        _agents_written[sid] = text
+    return len(rows), running, newest, changed
 
 import subprocess, re
 
@@ -273,38 +434,33 @@ def live_transcripts():
         paths.add(tp)
     return list(paths)
 
-def rewrite_index(transcripts):
-    """Rewrite index.tsv from scratch each cycle = ONLY currently-open sessions.
-    No accumulation, no ghosts, no 3585 tabs."""
-    lines = []
-    for tp in transcripts:
-        sid = os.path.splitext(os.path.basename(tp))[0]
-        if not os.path.exists(os.path.join(DIR, f"{sid}.md")): continue
-        label = project_label(tp)
-        mt = int(os.path.getmtime(tp))
-        tok = tokens_cached(tp, sid)              # output tokens for this session
-        lines.append(f"{sid}\t{label}\t{mt}\t{tok}")
-    with open(os.path.join(DIR, "index.tsv"), "w") as f:
-        f.write("\n".join(lines) + ("\n" if lines else ""))
-
 def main():
     while True:
         max_lines = int(cfg("max_lines", 10000))
         interval  = float(cfg("watch_ms", 500)) / 1000.0
-        transcripts = live_transcripts()          # only open terminals
         changed_sid, changed_mtime = None, 0
-        for tp in transcripts:
+        rows = []
+        for tp in live_transcripts():                 # only open terminals
             try:
-                sid = process(tp, max_lines)
-                mt = os.path.getmtime(tp)
-                if sid and mt > changed_mtime:
+                sid = os.path.splitext(os.path.basename(tp))[0]
+                changed = process(tp, sid, max_lines)
+                nag, nrun, amt, achanged = sync_agents(tp, sid, max_lines)
+                mt = max(int(os.path.getmtime(tp)), amt)
+                if (changed or achanged) and mt > changed_mtime:
                     changed_sid, changed_mtime = sid, mt
+                if not os.path.exists(os.path.join(DIR, f"{sid}.md")): continue
+                st = stats(tp, sid)
+                # sid, label, mtime, total out tokens, last response tokens,
+                # context size, agents, running agents, title
+                rows.append("\t".join([sid, _clean(project_label(tp, st)), str(mt), str(st.get("tok", 0)),
+                                       str(st.get("last", 0)), str(st.get("ctx", 0)),
+                                       str(nag), str(nrun), _clean(st.get("title"))]))
             except Exception:
                 continue
-        rewrite_index(transcripts)                 # index = live sessions only
+        # index = live sessions only, rewritten each cycle (no ghosts)
+        _write_atomic(os.path.join(DIR, "index.tsv"), "\n".join(rows) + ("\n" if rows else ""))
         if changed_sid:
-            with open(os.path.join(DIR, "active.txt"), "w") as f:
-                f.write(changed_sid + "\n")
+            _write_atomic(os.path.join(DIR, "active.txt"), changed_sid + "\n")
         time.sleep(interval)
 
 if __name__ == "__main__":

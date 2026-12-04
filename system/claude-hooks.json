@@ -1,0 +1,27 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"/Users/hamed/Sites/claude-rtl-viewer/extract.py\"",
+            "timeout": 10,
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"/Users/hamed/Sites/claude-rtl-viewer/extract.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
