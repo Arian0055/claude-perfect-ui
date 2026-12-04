@@ -243,8 +243,8 @@ function setView(key){
   view=key;
   const c=cache[key];
   if (c){ c.shown=Math.min(c.blocks.length,PAGE()); renderWindow(key,'bottom'); }
-  else { turnsEl.innerHTML='<div class="empty">Loading…</div>'; olderWrap.classList.remove('show'); renderViewbar(); }
-  buildTabs(); renderAgents(); loadCurrent();
+  else { turnsEl.innerHTML=skelTurns(); olderWrap.classList.remove('show'); renderViewbar(); }
+  buildTabs(); renderAgents(); paintWorking(); loadCurrent();
 }
 function switchTo(sid){ current=sid; setView(sid); }
 
@@ -254,11 +254,11 @@ function setHTML(el,h){ if (el._h!==h){ el._h=h; el.innerHTML=h; return true; } 
 function buildTabs(){
   const bar=document.getElementById('tabs');
   const now=Date.now()/1000;
-  const sig=JSON.stringify([current, sessions.map(s=>[s.sid,s.label,s.title,s.nag,s.nrun,s.tok,now-s.mtime<15])]);
+  const sig=JSON.stringify([current, sessions.map(s=>[s.sid,s.label,s.title,s.nag,s.nrun,s.tok,now-s.mtime<15,s.busy])]);
   if (bar._sig!==sig){ bar._sig=sig; bar.innerHTML='';
   sessions.forEach(s=>{
     const el=document.createElement('button'); el.className='tab'+(s.sid===current?' on':'');
-    el.innerHTML='<span class="dot'+(now-s.mtime<15?' live':'')+'"></span><span class="lbl">'+esc(s.label)+'</span>'
+    el.innerHTML='<span class="dot'+(s.busy?' busy':(now-s.mtime<15?' live':''))+'"></span><span class="lbl">'+esc(s.label)+'</span>'
       +(s.title?'<span class="ttl">'+esc(s.title)+'</span>':'')
       +(s.nag?'<span class="abadge">'+(s.nrun?'<span class="dot run"></span>':'')+s.nag+' agent'+(s.nag>1?'s':'')+'</span>':'')
       +(s.tok?'<span class="tok">'+fmtTok(s.tok)+'</span>':'');
@@ -284,3 +284,33 @@ function renderAgents(){
   });
   if (setHTML(el,h)) el.querySelectorAll('.achip').forEach(b=>b.onclick=()=>setView(b.dataset.key));
 }
+
+// ---------- skeletons (grey shimmer placeholders while something loads) ----------
+const skLine = w => '<div class="sk sk-line" style="width:'+w+'%"></div>';
+function skelTurns(){
+  const resp = ws => '<div class="sk-resp"><div class="sk sk-head"></div>'+ws.map(skLine).join('')+'</div>';
+  return '<div class="sk-wrap" aria-busy="true" aria-label="Loading">'
+    + '<div class="sk-prompt"><div class="sk sk-head"></div>'+skLine(70)+skLine(45)+'</div>'
+    + resp([96,88,92,60]) + '<div class="sk-prompt"><div class="sk sk-head"></div>'+skLine(55)+'</div>' + resp([90,94,72])
+    + '</div>';
+}
+function skelCode(n){ let h='<div class="sk-code" aria-busy="true">'; for(let i=0;i<n;i++) h+=skLine(25+((i*37)%65)); return h+'</div>'; }
+
+// ---------- "Claude is working" row under the last message ----------
+const PHASE = { thinking:'Thinking…', writing:'Writing…' };
+function fmtElapsed(s){ s=Math.max(0,Math.floor(s)); return s<60 ? s+'s' : Math.floor(s/60)+'m '+(s%60)+'s'; }
+function paintWorking(){
+  const el=document.getElementById('working'); if(!el) return;
+  const s=sessions.find(x=>x.sid===current);
+  const on = !!(s && s.busy && view===current && cache[view] && cache[view].raw!==null);
+  if (el.hidden===on) el.hidden=!on;
+  if (!on) return;
+  const ph=s.phase||'thinking', tool=ph.startsWith('tool:') ? ph.slice(5) : '';
+  const label = tool ? tr('Running')+' '+tool+'…' : tr(PHASE[ph]||'Thinking…');
+  const secs = s.since ? fmtElapsed(Date.now()/1000 - s.since) : '';
+  const html='<span class="wk-orb" aria-hidden="true"><i></i><i></i><i></i></span><span class="wk-lbl">'+esc(label)+'</span>'
+    +(secs?'<span class="wk-time">'+secs+'</span>':'')
+    +(tool?'':'<div class="wk-sk">'+skLine(82)+skLine(64)+'</div>');
+  if (el._h!==html){ el._h=html; el.innerHTML=html; }
+}
+setInterval(paintWorking, 1000);

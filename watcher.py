@@ -314,13 +314,21 @@ def read_new(tp, off):
 # The transcript repeats the same assistant message (same id, same usage) once
 # per content block, so tokens must be counted per message id, not per line.
 _stats = {}
+def _epoch(ev):
+    try:
+        from datetime import datetime
+        return int(datetime.fromisoformat(ev.get("timestamp", "").replace("Z", "+00:00")).timestamp())
+    except Exception:
+        return int(time.time())
+
 def stats(tp, key):
     st = _stats.get(key)
     try: size = os.path.getsize(tp)
     except Exception: return st or {}
     if not st or size < st["off"]:
         st = _stats[key] = {"off": 0, "out": {}, "resp": {}, "tok": 0, "last": 0,
-                            "ctx": 0, "tools": 0, "title": "", "cwd": ""}
+                            "ctx": 0, "tools": 0, "title": "", "cwd": "",
+                            "busy": 0, "phase": "", "since": 0}
     if size == st["off"]: return st
     evs, st["off"] = read_new(tp, st["off"])
     for ev in evs:
@@ -336,7 +344,18 @@ def stats(tp, key):
             human = kind == "human" and not ev.get("isMeta") and not ev.get("isCompactSummary")
             is_prompt = isinstance(content, str) or any(
                 isinstance(c, dict) and c.get("type") == "text" for c in content or [])
-            if human and is_prompt: st["resp"] = {}  # a new response starts here
+            if human and is_prompt:
+                st["resp"] = {}                       # a new response starts here
+                st["busy"], st["phase"], st["since"] = 1, "thinking", _epoch(ev)
+            texts = [content] if isinstance(content, str) else [
+                c.get("text", "") for c in content or [] if isinstance(c, dict) and c.get("type") == "text"]
+            if any(x.startswith("[Request interrupted by user") for x in texts):
+                st["busy"], st["phase"] = 0, ""       # Esc ends the turn without turn_duration
+            elif st["busy"] and any(isinstance(c, dict) and c.get("type") == "tool_result" for c in content or []
+                                    if not isinstance(content, str)):
+                st["phase"] = "thinking"              # tool finished, model reads the result
+        elif t == "system" and ev.get("subtype") == "turn_duration":
+            st["busy"], st["phase"] = 0, ""           # the turn is over
         elif t == "assistant":
             u = msg.get("usage") or {}; mid = msg.get("id") or ev.get("uuid")
             o = u.get("output_tokens", 0)
@@ -345,6 +364,10 @@ def stats(tp, key):
                          + u.get("cache_creation_input_tokens", 0)) or st["ctx"]
             if isinstance(content, list):
                 st["tools"] += sum(1 for c in content if isinstance(c, dict) and c.get("type") == "tool_use")
+                last = content[-1] if content and isinstance(content[-1], dict) else {}
+                if st["busy"]:
+                    st["phase"] = ("tool:" + _clean(last.get("name")) if last.get("type") == "tool_use"
+                                   else "writing" if last.get("type") == "text" else "thinking")
     st["tok"] = sum(st["out"].values()); st["last"] = sum(st["resp"].values())
     return st
 
@@ -510,10 +533,12 @@ def main():
                 if not os.path.exists(os.path.join(DIR, f"{sid}.md")): continue
                 st = stats(tp, sid)
                 # sid, label, mtime, total out tokens, last response tokens,
-                # context size, agents, running agents, title
+                # context size, agents, running agents, title, cwd,
+                # busy (Claude is working), phase (thinking/writing/tool:<name>), busy since
                 rows.append("\t".join([sid, _clean(project_label(tp, st)), str(mt), str(st.get("tok", 0)),
                                        str(st.get("last", 0)), str(st.get("ctx", 0)),
-                                       str(nag), str(nrun), _clean(st.get("title")), _clean(st.get("cwd"))]))
+                                       str(nag), str(nrun), _clean(st.get("title")), _clean(st.get("cwd")),
+                                       str(st.get("busy", 0)), _clean(st.get("phase")), str(st.get("since", 0))]))
             except Exception:
                 continue
         # index = live sessions only, rewritten each cycle (no ghosts)

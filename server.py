@@ -11,7 +11,7 @@ Safety: binds 127.0.0.1 only; rejects requests whose Host header is not
 localhost (blocks DNS-rebinding pages from reading files); /file only serves
 regular files under $HOME, max 5 MB, and never secret-looking paths.
 """
-import os, re, sys, json, socket, ipaddress, mimetypes, html as htmlmod
+import os, re, sys, json, socket, secrets, subprocess, ipaddress, mimetypes, html as htmlmod
 import urllib.request, urllib.parse
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
@@ -28,6 +28,71 @@ SECRET = re.compile(
 TEXT_EXT = {"php", "blade", "py", "js", "mjs", "cjs", "ts", "tsx", "jsx", "vue", "svelte", "json", "md", "txt",
             "sh", "zsh", "bash", "yml", "yaml", "toml", "ini", "conf", "sql", "css", "scss", "less", "html",
             "xml", "csv", "tsv", "log", "go", "rs", "java", "kt", "swift", "rb", "c", "h", "cpp", "hpp", "lock", "plist"}
+
+
+# Secret for POST /prompt. Only a page served from this origin can read it
+# (GET /token has no CORS headers), and the custom header forces a CORS
+# preflight we never answer, so other websites cannot send prompts.
+TOKEN = secrets.token_urlsafe(24)
+SESSIONS_DIR = os.path.join(HOME, ".claude", "sessions")
+
+# Types text into the iTerm2 session that owns a tty. Text arrives as argv,
+# never pasted into the script source. Bracketed paste keeps newlines from
+# submitting early; a final Enter sends it.
+ITERM_SCRIPT = """
+on run argv
+  set theTty to item 1 of argv
+  set theText to item 2 of argv
+  set esc to ASCII character 27
+  tell application "iTerm2"
+    repeat with w in windows
+      repeat with t in tabs of w
+        repeat with s in sessions of t
+          if tty of s is theTty then
+            tell s to write text (esc & "[200~" & theText & esc & "[201~") newline NO
+            delay 0.35
+            tell s to write text (ASCII character 13) newline NO
+            return "ok"
+          end if
+        end repeat
+      end repeat
+    end repeat
+  end tell
+  return "notfound"
+end run
+"""
+
+
+def session_tty(sid):
+    """tty of the live, foreground Claude Code process for a session id."""
+    best = None
+    for f in os.listdir(SESSIONS_DIR) if os.path.isdir(SESSIONS_DIR) else []:
+        if not f.endswith(".json"):
+            continue
+        try:
+            d = json.load(open(os.path.join(SESSIONS_DIR, f)))
+        except Exception:
+            continue
+        if d.get("sessionId") != sid or d.get("kind") != "interactive":
+            continue
+        pid = int(d.get("pid") or 0)
+        try:
+            os.kill(pid, 0)
+        except Exception:
+            continue
+        out = subprocess.run(["ps", "-o", "tty=,stat=", "-p", str(pid)], capture_output=True, text=True).stdout.split()
+        if len(out) < 2 or out[0] in ("?", "??"):
+            continue
+        tty, fg = "/dev/" + out[0], "+" in out[1]
+        if fg or best is None:
+            best = tty
+    return best
+
+
+def clean_prompt(text):
+    # drop control chars (ESC would let text escape bracketed paste); keep \n and \t
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return "".join(c for c in text if c in "\n\t" or (ord(c) >= 32 and ord(c) != 127)).strip()
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -49,7 +114,40 @@ class Handler(SimpleHTTPRequestHandler):
             return self.serve_file(parse_qs(u.query).get("path", [""])[0])
         if u.path == "/linkinfo":
             return self.link_info(parse_qs(u.query).get("url", [""])[0])
+        if u.path == "/token":
+            return self.send_json({"token": TOKEN})
         return super().do_GET()
+
+    def do_POST(self):
+        if self.headers.get("Host", "") not in ALLOWED_HOSTS:
+            return self.send_error(403, "bad host")
+        if urlparse(self.path).path != "/prompt":
+            return self.send_error(404, "not found")
+        if not secrets.compare_digest(self.headers.get("X-Viewer-Token", ""), TOKEN):
+            return self.send_json({"error": "bad token"}, 403)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > 100_000:
+                return self.send_json({"error": "too long"}, 413)
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except Exception:
+            return self.send_json({"error": "bad request"}, 400)
+        sid, text = str(body.get("sid", "")), clean_prompt(str(body.get("text", "")))
+        if not re.fullmatch(r"[0-9a-f-]{36}", sid) or not text:
+            return self.send_json({"error": "missing session or text"}, 400)
+        tty = session_tty(sid)
+        if not tty:
+            return self.send_json({"error": "no_terminal"}, 409)
+        try:
+            r = subprocess.run(["osascript", "-", tty, text], input=ITERM_SCRIPT, capture_output=True, text=True, timeout=10)
+        except Exception as e:
+            return self.send_json({"error": "osascript: " + str(e)[:120]}, 500)
+        res = (r.stdout or "").strip()
+        if res == "ok":
+            return self.send_json({"ok": True})
+        if res == "notfound":
+            return self.send_json({"error": "not_iterm"}, 409)
+        return self.send_json({"error": (r.stderr or res or "failed").strip()[:200]}, 500)
 
     def send_json(self, obj, code=200):
         data = json.dumps(obj, ensure_ascii=False).encode()

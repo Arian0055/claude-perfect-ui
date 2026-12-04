@@ -24,7 +24,7 @@
     <div id="tabs"></div>
     <div class="ctrl">
       <button id="btnNav" class="tgl tip-l" aria-pressed="false" data-tip="Follow: jump to whichever session replied last."><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg><span class="lbl">Follow</span><i class="sw"></i></button>
-      <div id="meta">Loading…</div>
+      <div id="meta"><span class="sk sk-pill"></span><span class="sk sk-pill"></span><span class="sk sk-pill"></span></div>
       <div class="setwrap">
         <button id="btnSet" class="tgl tip-r" aria-expanded="false" aria-haspopup="dialog" data-tip="Settings — text, messages, behavior, shortcuts"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="lbl">Settings</span></button>
         <div id="setPop" class="setpop" role="dialog" aria-label="Settings">
@@ -76,10 +76,20 @@
       <div id="viewbar"></div>
       <div id="olderWrap"><button id="btnOlder" class="pill">↑ Show older messages</button></div>
       <div id="turns"></div>
+      <div id="working" class="working" hidden aria-live="polite"></div>
     </div>
   </main>
 </div>
 
+<div id="composer" class="composer" hidden>
+  <div class="cmp-box">
+    <textarea id="cmpText" dir="auto" rows="1" placeholder="Message Claude…" aria-label="Message Claude"></textarea>
+    <button id="cmpSend" class="cmp-send" disabled aria-label="Send" data-tip="Send (Enter)">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+    </button>
+  </div>
+  <div id="cmpStatus" class="cmp-st" aria-live="polite"></div>
+</div>
 <div id="dock" class="dock hide" role="toolbar" aria-label="Scroll controls">
   <button id="btnLock" class="dk-lock tip-up" aria-pressed="true" data-tip="Auto-scroll">
     <svg id="lockIcon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg>
@@ -113,6 +123,7 @@
 <script src="js/controls.js"></script>
 <script src="js/i18n.js"></script>
 <script src="js/settings.js"></script>
+<script src="js/composer.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

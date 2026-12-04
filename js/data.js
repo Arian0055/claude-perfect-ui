@@ -7,8 +7,8 @@ async function fetchText(path){
 async function loadIndex(){
   const txt=await fetchText('sessions/index.tsv'); if (txt===null) return;
   sessions=txt.trim().split('\n').filter(Boolean).map(l=>{
-    const [sid,label,mtime,tok,last,ctx,nag,nrun,title,cwd]=l.split('\t');
-    return { sid, label:label||sid.slice(0,8), mtime:+mtime||0, tok:+tok||0, last:+last||0, ctx:+ctx||0, nag:+nag||0, nrun:+nrun||0, title:title||'', cwd:cwd||'' };
+    const [sid,label,mtime,tok,last,ctx,nag,nrun,title,cwd,busy,phase,since]=l.split('\t');
+    return { sid, label:label||sid.slice(0,8), mtime:+mtime||0, tok:+tok||0, last:+last||0, ctx:+ctx||0, nag:+nag||0, nrun:+nrun||0, title:title||'', cwd:cwd||'', busy:busy==='1', phase:phase||'', since:+since||0 };
   }).sort((a,b)=>b.mtime-a.mtime);
   if (autoNav){
     const act=(await fetchText('sessions/active.txt'))?.trim(); const row=act && sessions.find(s=>s.sid===act);
@@ -48,4 +48,4 @@ async function loadCurrent(){
   if (grew>0){ if (!autoScroll && !atBottom()) newCnt+=grew; c.shown=Math.min(c.blocks.length, c.shown+grew); renderWindow(key,null,grew); paintDock(); }
   else { if (c.blocks.length<c.shown) c.shown=Math.min(c.blocks.length,PAGE()); renderWindow(key); }
 }
-async function tick(){ await loadIndex(); await loadCurrent(); }
+async function tick(){ await loadIndex(); await loadCurrent(); paintWorking(); }

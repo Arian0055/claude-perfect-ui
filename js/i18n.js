@@ -65,7 +65,16 @@ const L10N = {
   'Auto-scroll paused — click to follow the newest message':['اسکرول خودکار متوقف است — برای دنبال‌کردن آخرین پیام کلیک کنید','التمرير التلقائي متوقف — انقر لمتابعة أحدث رسالة'],
   'Jump to the newest message (G)':['پرش به جدیدترین پیام (G)','الانتقال إلى أحدث رسالة (G)'], 'Link preview':['پیش‌نمایش لینک','معاينة الرابط'],
   'Open in a separate window (Shift-click a link does this directly)':['باز کردن در پنجره جدا (Shift+کلیک روی لینک هم همین کار را می‌کند)','فتح في نافذة منفصلة (Shift+نقر على رابط يفعل ذلك مباشرة)'],
-  'Close':['بستن','إغلاق'], 'UI language':['زبان رابط','لغة الواجهة'],
+  'Close':['بستن','إغلاق'],
+  'Thinking…':['در حال فکر کردن…','يفكّر…'], 'Writing…':['در حال نوشتن…','يكتب…'], 'Running':['در حال اجرای','جارٍ تشغيل'],
+  'Message Claude…':['پیام به Claude…','رسالة إلى Claude…'], 'Message Claude':['پیام به Claude','رسالة إلى Claude'],
+  'Send':['ارسال','إرسال'], 'Send (Enter)':['ارسال (Enter)','إرسال (Enter)'],
+  'Enter to send · Shift+Enter new line':['Enter ارسال · Shift+Enter خط جدید','Enter للإرسال · Shift+Enter سطر جديد'],
+  'Sending…':['در حال ارسال…','جارٍ الإرسال…'], 'Sent ✓':['ارسال شد ✓','تم الإرسال ✓'],
+  'This session is not open in a terminal any more.':['این جلسه دیگر در ترمینال باز نیست.','هذه الجلسة لم تعد مفتوحة في الطرفية.'],
+  'Sending works only for sessions running in iTerm2.':['ارسال فقط برای جلسه‌هایی کار می‌کند که در iTerm2 باز هستند.','الإرسال يعمل فقط للجلسات المفتوحة في iTerm2.'],
+  'The viewer server restarted. Reload the page (⌘R).':['سرور نمایشگر دوباره راه‌اندازی شد. صفحه را تازه کنید (⌘R).','أُعيد تشغيل خادم العارض. أعد تحميل الصفحة (⌘R).'],
+  'Could not reach the viewer server.':['به سرور نمایشگر دسترسی نیست.','تعذّر الوصول إلى خادم العارض.'], 'UI language':['زبان رابط','لغة الواجهة'],
 };
 // text with numbers
 const L10N_RX = [
@@ -87,7 +96,7 @@ function tr(s){
   return s;
 }
 const I18N_SKIP = '.md, pre, code, script, style, .tab, .lmfile, .flink, textarea, input';
-const I18N_ATTR = ['data-tip','aria-label','title'];
+const I18N_ATTR = ['data-tip','aria-label','title','placeholder'];
 let i18nBusy = false;
 function i18nNode(root){
   if (!root || root.nodeType===3){ if (root) i18nText(root); return; }
@@ -111,7 +120,7 @@ function applyLang(){
   const rtl = lang!=='en';
   document.body.classList.toggle('rtlui', rtl);
   ['setPop','toast'].forEach(id=>{ const e=document.getElementById(id); if (e) e.dir = rtl?'rtl':'ltr'; });
-  i18nBusy=true; i18nNode(document.body); i18nBusy=false;
+  i18nBusy=true; i18nNode(document.body); document.querySelectorAll('textarea[placeholder], input[placeholder]').forEach(i18nAttrs); i18nBusy=false;
 }
 new MutationObserver(ms=>{ if (i18nBusy) return; i18nBusy=true;
   for (const m of ms){

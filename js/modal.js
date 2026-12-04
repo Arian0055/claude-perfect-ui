@@ -15,7 +15,7 @@ async function openModal(url){
   // most big sites (GitHub, Google…) refuse to be shown inside another page.
   // Ask the server first: embed if allowed, else show a preview card.
   modalMode('lmCode');
-  const box=document.getElementById('lmCode'); box.innerHTML='<div class="lmmsg"><div class="spin"></div>Checking link…</div>';
+  const box=document.getElementById('lmCode'); box.innerHTML='<div class="sk-card" aria-busy="true"><div class="sk sk-head"></div>'+skLine(80)+skLine(95)+skLine(60)+'<div class="sk sk-btn"></div></div>';
   let info={};
   try{ info=await (await fetch('linkinfo?url='+encodeURIComponent(url),{cache:'no-store'})).json(); }catch(e){}
   if (m.dataset.url!==url) return;                       // user opened something else meanwhile
@@ -54,7 +54,7 @@ async function openFile(raw){
   document.getElementById('lmClose').focus();
   if (IMG_EXT.test(path)){ modalMode('lmImg'); document.getElementById('lmImg').src=fileUrl(path); return; }
   modalMode('lmCode');
-  const box=document.getElementById('lmCode'); box.innerHTML='<div class="lmmsg">Loading…</div>';
+  const box=document.getElementById('lmCode'); box.innerHTML=skelCode(18);
   let r; try{ r=await fetch(fileUrl(path),{cache:'no-store'}); }catch(e){ r=null; }
   if (!r || !r.ok){
     const why={403:'This file is blocked (outside your home folder or looks like a secret).',404:'File not found. It may have moved or been deleted.',413:'File is larger than 5 MB.'}[r&&r.status]||'Could not load the file. Is the viewer server running?';
