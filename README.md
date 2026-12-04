@@ -249,20 +249,12 @@ The hook is optional (the watcher is enough). Example: [`system/claude-hooks.jso
 - 🔄 `⌘R` reload, `⇧⌘R` hard reload, plus copy/paste and back/forward swipe
 - 🪶 About 600 KB, macOS 12+
 
-**Install:** the macOS installer asks for it. Or grab `Claude-Perfect-UI-macOS.zip` from [Releases](https://github.com/hpakdaman/claude-perfect-ui/releases), unzip it, and move it to `/Applications`.
+**Install:** the macOS installer asks for it. Or take [`Claude-Perfect-UI-macOS.zip`](Claude-Perfect-UI-macOS.zip) from this repo, unzip it, and move it to `/Applications`.
 
-The app is ad-hoc signed, not notarized. The installer clears the quarantine flag for you. If you downloaded it by hand, right-click it and choose **Open** on first launch, or run:
+The app is ad-hoc signed, not notarized. The installer clears the quarantine flag for you. If you installed it by hand, right-click it and choose **Open** on first launch, or run:
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/Claude Perfect UI.app"
-```
-
-**Or build it yourself** (needs Xcode command line tools):
-
-```bash
-cd ~/.claude-perfect-ui/macapp
-./build-app.sh
-cp -R "Claude Perfect UI.app" /Applications/
 ```
 
 > The app only shows the viewer. The installer keeps `watcher.py` and the web server running.
@@ -302,7 +294,7 @@ flowchart LR
 | 🔧 `config.json` | Settings. |
 | 📥 `install.sh` / `install.ps1` | One-command installers (macOS + Linux / Windows). Re-run to update. |
 | 🧩 `system/` | Service templates (launchd, systemd), the hook helper `settings_hook.py`, and an example hook config. |
-| 🍏 `macapp/` | Source of the **Claude Perfect UI** macOS app (Swift Package + build script). |
+| 🍏 `Claude-Perfect-UI-macOS.zip` | The ready-built **Claude Perfect UI** macOS app (macOS 12+). |
 | 🖼️ `assets/` | Banner image and the HTML it is rendered from. |
 
 </details>

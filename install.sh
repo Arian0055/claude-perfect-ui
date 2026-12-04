@@ -419,12 +419,12 @@ if [ "$OS" = mac ]; then
   elif [ "$NO_APP" = 1 ]; then
     info "Skipped the Claude Perfect UI app (--no-app)"
   elif [ "$DRY" = 1 ]; then
-    info "[dry-run] would download $APP_NAME from GitHub Releases"
+    info "[dry-run] would install $APP_NAME from Claude-Perfect-UI-macOS.zip"
   elif ask "Install the Claude Perfect UI app (a small Mac window for the viewer)?"; then
     tmp="$(mktemp -d)"
-    # older releases ship the app under its old name (Claude-View-macOS.zip / Claude View.app)
-    if curl -fsSL "$REPO_URL/releases/latest/download/Claude-Perfect-UI-macOS.zip" -o "$tmp/app.zip" 2>/dev/null \
-       || curl -fsSL "$REPO_URL/releases/latest/download/Claude-View-macOS.zip" -o "$tmp/app.zip" 2>/dev/null; then
+    # the built app ships in the repo root (Claude-Perfect-UI-macOS.zip); use the local copy when we have one
+    if { [ -f "$SRC/Claude-Perfect-UI-macOS.zip" ] && cp "$SRC/Claude-Perfect-UI-macOS.zip" "$tmp/app.zip"; } \
+       || curl -fsSL "$REPO_URL/raw/main/Claude-Perfect-UI-macOS.zip" -o "$tmp/app.zip" 2>/dev/null; then
       unzip -q "$tmp/app.zip" -d "$tmp/x"
       found="$(find "$tmp/x" -maxdepth 3 -type d \( -name "$APP_NAME" -o -name "$OLD_APP_NAME" \) | head -n 1)"
       dest=/Applications; [ -w "$dest" ] || { dest="$HOME/Applications"; mkdir -p "$dest"; }
