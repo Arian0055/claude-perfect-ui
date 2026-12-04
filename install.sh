@@ -6,7 +6,7 @@
 #
 # Installs one small program (no Python, no Node) and runs it as a background service.
 # Re-run it to update. Flags:
-#   --yes          no questions (default when stdin is not a terminal)
+#   --yes          no questions, take the defaults (also used when there is no terminal)
 #   --no-app       macOS: don't install the Claude Perfect UI app
 #   --no-aliases   don't add rtl / rtl-log / rtl-restart
 #   --from-source  build with Go instead of downloading the release binary
@@ -42,7 +42,9 @@ OLD_APP_NAME="Claude View.app"
 OLD_MARK_BEGIN="# >>> claude-rtl >>>"
 OLD_MARK_END="# <<< claude-rtl <<<"
 
-YES=0; [ -t 0 ] || YES=1
+# `curl | bash` gives bash the pipe as stdin, so ask through /dev/tty instead.
+# Only skip the questions when there is no terminal at all (CI, scripts).
+YES=0; { [ -t 0 ] || { [ -r /dev/tty ] && : </dev/tty; } 2>/dev/null; } || YES=1
 NO_APP=0; NO_ALIASES=0; UNINSTALL=0; PURGE=0; FROM_SOURCE=0
 DRY="${CLAUDE_RTL_DRY_RUN:-0}"
 
@@ -436,7 +438,7 @@ if [ "$NO_ALIASES" = 1 ]; then
 else
   RC="$(rc_file)"
   case "$SERVICE_MODE" in
-    launchd) OPEN_CMD="open $URL"; RESTART_CMD="launchctl kickstart -k gui/\$(id -u)/$LABEL" ;;
+    launchd) OPEN_CMD="open -a \"${APP_NAME%.app}\" 2>/dev/null || open $URL"; RESTART_CMD="launchctl kickstart -k gui/\$(id -u)/$LABEL" ;;
     systemd) OPEN_CMD="xdg-open $URL"; RESTART_CMD="systemctl --user restart $UNIT" ;;
     *)       OPEN_CMD="xdg-open $URL"; RESTART_CMD="pkill -f '$BIN run'; sleep 0.5; rtl-start" ;;
   esac
@@ -468,7 +470,14 @@ if [ "$OS" = mac ]; then
     info "Skipped the Claude Perfect UI app (--no-app)"
   elif [ "$DRY" = 1 ]; then
     info "[dry-run] would install $APP_NAME from Claude-Perfect-UI-macOS.zip"
-  elif ask "Install the Claude Perfect UI app (a small Mac window for the viewer)?"; then
+  elif {
+      [ "$YES" = 1 ] || {
+        echo
+        info "Claude Perfect UI has a Mac app: its own window and Dock icon, no browser tab."
+        info "Say no to use it in the browser only. You can add the app later by running this again."
+      }
+      ask "Install the Mac app?"
+    }; then
     # the built app ships in the repo root; use the local copy when we have one
     if { [ "$IS_CLONE" = 1 ] && [ -f "$SELF_DIR/Claude-Perfect-UI-macOS.zip" ] && cp "$SELF_DIR/Claude-Perfect-UI-macOS.zip" "$TMP/app.zip"; } \
        || download "$REPO_URL/raw/main/Claude-Perfect-UI-macOS.zip" "$TMP/app.zip" 2>/dev/null; then
@@ -505,7 +514,9 @@ for _ in $(seq 1 40); do up && { alive=1; break; }; sleep 0.25; done
 if [ "$alive" = 1 ]; then
   ok "Viewer is up at $URL"
   if [ "$OS" = mac ]; then
-    if [ -n "$APP_PATH" ]; then open "$APP_PATH" || true; else open "$URL" || true; fi
+    # open the Mac app when we have it; the browser is only the fallback
+    if [ -n "$APP_PATH" ]; then open "$APP_PATH" || open "$URL" || true
+    else open -a "${APP_NAME%.app}" 2>/dev/null || open "$URL" || true; fi
   elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open >/dev/null 2>&1; then
     xdg-open "$URL" >/dev/null 2>&1 || true
   fi
