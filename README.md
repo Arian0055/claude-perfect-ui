@@ -244,6 +244,8 @@ The hook is optional (the watcher is enough). Example: [`system/claude-hooks.jso
 
 **Claude Perfect UI** is a small native macOS app (Swift + WebKit) that opens the viewer in its own window. You don't need a browser tab.
 
+<p align="center"><img src="assets/app-screenshot.png" alt="Claude Perfect UI Mac app: session sidebar and a Persian conversation, right-to-left" width="860"></p>
+
 - 🪟 Own window that remembers its size and place
 - ↔️ One-click toggle between wide and narrow (500px) width
 - 🔄 `⌘R` reload, `⇧⌘R` hard reload, plus copy/paste and back/forward swipe
