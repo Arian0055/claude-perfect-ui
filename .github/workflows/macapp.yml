@@ -1,0 +1,44 @@
+name: Mac app
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check version
+        run: |
+          FILE_VER="$(tr -d ' \n' < macapp/VERSION)"
+          echo "macapp/VERSION = $FILE_VER"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG_VER="${GITHUB_REF_NAME#v}"
+            if [ "$TAG_VER" != "$FILE_VER" ]; then
+              echo "::warning::Tag $GITHUB_REF_NAME does not match macapp/VERSION ($FILE_VER)"
+            fi
+          fi
+
+      - name: Build app
+        run: bash macapp/build-app.sh
+
+      - name: Zip app
+        run: ditto -c -k --keepParent "macapp/Claude View.app" Claude-View-macOS.zip
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Claude-View-macOS
+          path: Claude-View-macOS.zip
+
+      - name: Upload to release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Claude-View-macOS.zip

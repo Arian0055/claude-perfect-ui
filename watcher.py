@@ -24,7 +24,7 @@ for d in (DIR, ARC, OFF):
 
 def cfg(key, default):
     try:
-        with open(os.path.join(BASE, "config.json")) as f:
+        with open(os.path.join(BASE, "config.json"), encoding="utf-8") as f:
             return json.load(f).get(key, default)
     except Exception:
         return default
@@ -372,7 +372,7 @@ def stats(tp, key):
     return st
 
 def project_label(tp, st):
-    if st.get("cwd"): return os.path.basename(st["cwd"].rstrip("/")) or st["cwd"]
+    if st.get("cwd"): return os.path.basename(st["cwd"].rstrip("/\\")) or st["cwd"]
     slug = os.path.basename(os.path.dirname(tp))
     parts = [p for p in slug.split("-") if p]
     return parts[-1] if parts else slug
@@ -383,13 +383,13 @@ def process(tp, key, max_lines):
     off_file = os.path.join(OFF, f"{key}.offset")
     prev = -1
     try:
-        with open(off_file) as f: ver, _, num = f.read().strip().partition(":")
+        with open(off_file, encoding="utf-8") as f: ver, _, num = f.read().strip().partition(":")
         if ver == str(FORMAT): prev = int(num or 0)
     except Exception: prev = -1
     size = os.path.getsize(tp)
     if prev < 0 or size < prev or not os.path.exists(md_file):
         prev = 0
-        open(md_file, "w").close()
+        open(md_file, "w", encoding="utf-8").close()
         try: os.remove(os.path.join(ARC, f"{key}.md"))     # rebuilt from scratch
         except OSError: pass
     if size == prev:
@@ -399,7 +399,7 @@ def process(tp, key, max_lines):
     for ev in evs:
         if ev.get("type") in ("user", "assistant", "attachment"):
             chunks.extend(events_from(ev))
-    with open(off_file, "w") as f: f.write(f"{FORMAT}:{new_off}")
+    with open(off_file, "w", encoding="utf-8") as f: f.write(f"{FORMAT}:{new_off}")
     if not chunks: return False
     with open(md_file, "a", encoding="utf-8") as f:
         f.write("".join(c + "\n\n" for c in chunks))
@@ -442,7 +442,7 @@ def sync_agents(tp, sid, max_lines):
         except Exception: continue
         meta = {}
         try:
-            with open(ap[:-len(".jsonl")] + ".meta.json") as f: meta = json.load(f)
+            with open(ap[:-len(".jsonl")] + ".meta.json", encoding="utf-8") as f: meta = json.load(f)
         except Exception: pass
         fin = 1 if meta.get("finished") else 0
         if not fin and now - mt < 60: running += 1
@@ -456,7 +456,7 @@ def sync_agents(tp, sid, max_lines):
         _agents_written[sid] = text
     return len(rows), running, newest, changed
 
-import subprocess, re
+import subprocess, re, sys
 
 def live_session_ids():
     """Session ids of Claude processes running RIGHT NOW (open terminals).
@@ -465,8 +465,13 @@ def live_session_ids():
     show the terminals you actually have open. Parses `claude --resume <uuid>` and
     plain `claude` invocations from ps."""
     ids = set()
+    if os.name == "nt":
+        return ids          # no cheap, safe ps on Windows; the recent-mtime path finds sessions
+    # macOS/BSD ps knows `command`; Linux procps prefers `args`
+    cols = "pid=,command=" if sys.platform == "darwin" else "pid=,args="
     try:
-        out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=3).stdout
+        out = subprocess.run(["ps", "-axo" if sys.platform == "darwin" else "-eo", cols],
+                             capture_output=True, text=True, timeout=3).stdout or ""
     except Exception:
         return ids
     uuid_re = re.compile(r'([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', re.I)
@@ -516,13 +521,56 @@ def live_transcripts():
         paths.add(tp)
     return list(paths)
 
+# ---- auto-delete: drop viewer files of sessions untouched for keep_days ----
+_UUID_NAME = re.compile(r'^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.', re.I)
+PRUNE_EVERY = 3600
+_last_prune = 0
+
+def prune_old(keep_days, live_sids):
+    """Delete sessions/<sid>.md, <sid>.agent-*.md, <sid>.agents.tsv,
+    offsets/<sid>[.agent-*].offset and archive/<sid>[.agent-*].md for every
+    session whose files were ALL last modified more than keep_days ago.
+    Only files named <uuid>.* are touched; live sessions are never deleted.
+    (media/ is content-hashed and shared, so it can't be tied to a session.)
+    index.tsv is rebuilt every cycle, so it needs no pruning."""
+    if keep_days <= 0: return 0
+    cutoff = time.time() - keep_days * 86400
+    groups = {}                                       # sid -> [paths]
+    for d in (DIR, OFF, ARC):
+        try: names = os.listdir(d)
+        except OSError: continue
+        for n in names:
+            m = _UUID_NAME.match(n)
+            if m: groups.setdefault(m.group(1).lower(), []).append(os.path.join(d, n))
+    removed = 0
+    for sid, paths in groups.items():
+        if sid in live_sids: continue
+        try:
+            if max(os.path.getmtime(p) for p in paths) >= cutoff: continue
+        except OSError: continue                      # a file vanished/changed; try next hour
+        for p in paths:
+            try: os.remove(p); removed += 1
+            except OSError: pass
+        _agents_written.pop(sid, None)
+        for k in [k for k in _stats if k == sid or k.startswith(sid + ".")]:
+            _stats.pop(k, None)
+    return removed
+
 def main():
+    global _last_prune
     while True:
         max_lines = int(cfg("max_lines", 10000))
         interval  = float(cfg("watch_ms", 500)) / 1000.0
         changed_sid, changed_mtime = None, 0
         rows = []
-        for tp in live_transcripts():                 # only open terminals
+        live = live_transcripts()
+        if time.time() - _last_prune >= PRUNE_EVERY:
+            _last_prune = time.time()
+            try:
+                live_sids = {os.path.splitext(os.path.basename(p))[0].lower() for p in live}
+                prune_old(float(cfg("keep_days", 30)), live_sids)
+            except Exception: pass
+        for tp in live:                               # only open terminals
             try:
                 sid = os.path.splitext(os.path.basename(tp))[0]
                 changed = process(tp, sid, max_lines)

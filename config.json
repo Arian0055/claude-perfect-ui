@@ -5,5 +5,6 @@
   "refresh_ms": 800,
   "collapse_code": true,
   "page_size": 10,
-  "live_window_sec": 1200
+  "live_window_sec": 1200,
+  "keep_days": 30
 }

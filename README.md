@@ -276,7 +276,8 @@ flowchart LR
 |---|---|
 | 🖥️ `index.html` | The viewer page (markup only). Loads `css/` and `js/`. |
 | 🎨 `css/viewer.css` | All viewer styles. |
-| 🧩 `js/` | Viewer code, plain scripts, no build: `core` (parsing, text direction), `render` (messages, tools), `data` (polling), `modal` (links and files), `controls`, `i18n` (Persian / Arabic / English UI), `settings`, `main` (start). |
+| 🧩 `js/` | Viewer code, plain scripts, no build: `store` (shared state + settings), `core` (parsing, text direction), `render` (messages, tools), `data` (polling), `modal` (links and files), `controls`, `i18n` (Persian / Arabic / English UI), `settings`, `main` (start). |
+| ⚛️ `js/ui/` | Interactive parts in [Preact](https://preactjs.com) + htm, loaded as ES modules from a CDN (no build): top bar, settings panel, scroll dock, "Claude is working" row, prompt box. |
 | 👀 `watcher.py` | Daemon. Writes typed events (prompts, replies, tools, agent reports) per session and per subagent, saves images to `media/`, keeps the index with token stats. |
 | 🌐 `server.py` | Local web server. Serves the viewer and `/file?path=` so clicked files open in the page (home folder only, secret files blocked). |
 | 🪝 `extract.py` | Hook script. Reads hook JSON on stdin and updates that one session. |
@@ -318,7 +319,8 @@ Edit `config.json`. The page and watcher pick up changes on the next poll.
   "refresh_ms": 800,
   "collapse_code": true,
   "page_size": 10,
-  "live_window_sec": 1200
+  "live_window_sec": 1200,
+  "keep_days": 30
 }
 ```
 
@@ -331,6 +333,7 @@ Edit `config.json`. The page and watcher pick up changes on the next poll.
 | 📂 `collapse_code` | `true` | Fold code blocks. |
 | 📄 `page_size` | `10` | Turns per page. |
 | 🟢 `live_window_sec` | `1200` | A session counts as live for 20 min after its last write. |
+| 🗓️ `keep_days` | `30` | Delete saved sessions not touched for this many days (checked once an hour; live sessions are never deleted). `0` = keep forever. |
 
 ---
 
