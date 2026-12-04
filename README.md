@@ -12,7 +12,7 @@ A tiny local web viewer that follows your Claude Code transcripts **live**
 and shows them **right-to-left**, with code and English kept left-to-right.
 
 <p>
-  <img src="https://img.shields.io/badge/Python-3.8%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.8+">
+  <img src="https://img.shields.io/badge/Go-one%20binary-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go, one binary">
   <img src="https://img.shields.io/badge/macOS-ready-000000?style=for-the-badge&logo=apple&logoColor=white" alt="macOS">
   <img src="https://img.shields.io/badge/Linux-ready-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux">
   <img src="https://img.shields.io/badge/Windows-ready-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows">
@@ -44,11 +44,6 @@ Terminals are built for left-to-right text. When Claude answers in Persian or Ar
 | One session at a time | All live sessions in one list |
 
 **Claude Perfect UI fixes this without changing how you use Claude Code.** Keep working in the terminal. Read in the browser.
-
-<p align="center">
-  <img src="https://trapay.net/images/oss/screenshot.png" alt="Claude Perfect UI viewer showing a Persian Claude Code session: right-to-left text, left-to-right code, tool calls as diffs and commands" title="Claude Perfect UI viewer" width="90%">
-  <br><sub>📸 A demo session in the viewer: Persian reads right-to-left, code stays left-to-right.</sub>
-</p>
 
 ---
 
@@ -83,7 +78,7 @@ Harness tags and system noise are removed. Leaked tool-call XML is cleaned up.
 Reads only the new bytes of each transcript, so huge sessions stay fast.
 
 ### 📦 Zero dependencies
-Python 3 standard library + one HTML file. Nothing to `pip install`.
+One small program (written in Go) with the page built in. No Python, no Node, nothing to install first.
 
 </td>
 </tr>
@@ -93,7 +88,7 @@ Python 3 standard library + one HTML file. Nothing to `pip install`.
 
 ## 🚀 Quick start
 
-One command. It needs Python 3.8+ and Claude Code.
+One command. It only needs Claude Code.
 
 **🍏 macOS / 🐧 Linux**
 
@@ -111,10 +106,9 @@ Then start a Claude Code session and open **http://127.0.0.1:8787**. 🎉
 
 What the installer does:
 
-- 📥 Gets the code from GitHub into `~/.claude-perfect-ui` (`git clone`, or a zip if git is missing)
-- 🔗 Links the viewer files into `~/.claude/claude-perfect-ui/` (your `config.json` is kept)
-- ⚙️ Starts the watcher and the web server, and makes them start at login
-- 🪝 Adds the Claude Code hook to `~/.claude/settings.json` (backup first, other settings untouched)
+- 📥 Downloads the `claude-perfect-ui` program for your system from GitHub Releases (checksum checked) into `~/.claude/claude-perfect-ui/bin/`
+- ⚙️ Runs it as a background service that starts at login (your `config.json` is kept)
+- 🧹 Moves an old Python install over: stops its services and removes its old hook from `~/.claude/settings.json` (backup first)
 - ⌨️ Adds `rtl`, `rtl-log`, `rtl-restart` to your shell
 - 🍏 macOS: asks to install the **Claude Perfect UI** app
 - ✅ Checks the viewer answers, then opens it
@@ -126,7 +120,7 @@ What the installer does:
 
 <br>
 
-Run from a clone (uses that folder, no download):
+Run from a clone (builds that folder with [Go](https://go.dev/dl) if you have it, and links the web files so your edits show on reload):
 
 ```bash
 git clone https://github.com/hpakdaman/claude-perfect-ui.git && cd claude-perfect-ui
@@ -136,18 +130,18 @@ git clone https://github.com/hpakdaman/claude-perfect-ui.git && cd claude-perfec
 Pass options after `bash -s --`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/install.sh | bash -s -- --no-app --no-hook
+curl -fsSL https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/install.sh | bash -s -- --no-app --no-aliases
 ```
 
 | Option (sh) | Option (PowerShell) | Does |
 |---|---|---|
 | `--yes` | `-Yes` | 🤐 No questions (default when piped) |
 | `--no-app` | — | 🍏 Skip the Claude Perfect UI app |
-| `--no-hook` | `-NoHook` | 🪝 Don't touch `settings.json` |
+| `--from-source` | `-FromSource` | 🏗️ Build with Go instead of downloading |
 | `--no-aliases` | `-NoAliases` | ⌨️ Don't touch your shell profile |
-| `--uninstall` | `-Uninstall` | 🧹 Remove services, hook, aliases, links |
-| `--purge` | `-Purge` | 🗑️ With uninstall: also delete sessions and `~/.claude-perfect-ui` |
-| `--dry-run` | `-DryRun` | 🧪 Write files only, don't start anything |
+| `--uninstall` | `-Uninstall` | 🧹 Remove the service, aliases and program |
+| `--purge` | `-Purge` | 🗑️ With uninstall: also delete your session data |
+| `--dry-run` | `-DryRun` | 🧪 Show what would happen, start nothing |
 
 Uninstall:
 
@@ -168,9 +162,9 @@ Session data stays in `~/.claude/claude-perfect-ui/` unless you add `--purge`.
 
 <br>
 
-- Services: `launchd` agents `com.claude-perfect-ui.server` and `com.claude-perfect-ui.watcher` in `~/Library/LaunchAgents/`. They start at login and restart if they stop.
-- Made from the template [`system/launchd.plist.in`](system/launchd.plist.in) with your real home folder and Python path.
-- Old installs from when the project was called **claude-rtl** are moved over: the old services (`com.claude-rtl.*`, `com.hamed.claude-rtl-viewer*`) are removed, `~/.claude/claude-rtl-viewer` (your sessions) moves to `~/.claude/claude-perfect-ui`, and `~/.claude-rtl` moves to `~/.claude-perfect-ui`.
+- Service: one `launchd` agent `com.claude-perfect-ui` in `~/Library/LaunchAgents/`. It starts at login and restarts if it stops. Log: `~/.claude/claude-perfect-ui/claude-perfect-ui.log`.
+- The old Python services (`com.claude-perfect-ui.server`, `.watcher`) are removed.
+- Old installs from when the project was called **claude-rtl** are moved over: the old services (`com.claude-rtl.*`, `com.hamed.claude-rtl-viewer*`) are removed, `~/.claude/claude-rtl-viewer` (your sessions) moves to `~/.claude/claude-perfect-ui`, and the old code folder is no longer needed.
 - Aliases go into `~/.zshrc` (or `~/.bashrc`) between `# >>> claude-perfect-ui >>>` markers.
 
 </details>
@@ -180,12 +174,12 @@ Session data stays in `~/.claude/claude-perfect-ui/` unless you add `--purge`.
 
 <br>
 
-- Services: `systemd --user` units `claude-perfect-ui-server` and `claude-perfect-ui-watcher` in `~/.config/systemd/user/` (template: [`system/systemd.service.in`](system/systemd.service.in)).
-- No systemd user session (WSL, some containers)? The installer starts both in the background and adds `rtl-start` to your shell. Run it after login.
+- Service: one `systemd --user` unit `claude-perfect-ui` in `~/.config/systemd/user/`.
+- No systemd user session (WSL, some containers)? The installer starts it in the background and adds `rtl-start` to your shell. Run it after login.
 - `rtl` uses `xdg-open`.
 
 ```bash
-systemctl --user status claude-perfect-ui-server claude-perfect-ui-watcher
+systemctl --user status claude-perfect-ui
 ```
 
 </details>
@@ -195,8 +189,7 @@ systemctl --user status claude-perfect-ui-server claude-perfect-ui-watcher
 
 <br>
 
-- Services: Task Scheduler tasks `\claude-perfect-ui\server` and `\claude-perfect-ui\watcher`. They run hidden (`pythonw`) at logon. If Task Scheduler is not allowed, a `claude-perfect-ui.cmd` goes into your Startup folder instead.
-- Files are linked when Windows allows it, else copied. Copies are refreshed each time you run the installer.
+- Service: one Task Scheduler task `\claude-perfect-ui\claude-perfect-ui`. It runs hidden (no console window) at logon. If Task Scheduler is not allowed, a `claude-perfect-ui.cmd` goes into your Startup folder instead.
 - `rtl`, `rtl-log`, `rtl-restart` are added to your PowerShell `$PROFILE`. If PowerShell blocks profiles, run:
 
 ```powershell
@@ -210,32 +203,29 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 <br>
 
-```bash
-git clone https://github.com/hpakdaman/claude-perfect-ui.git ~/.claude-perfect-ui
-mkdir -p ~/.claude/claude-perfect-ui && cd ~/.claude/claude-perfect-ui
-for f in extract.py index.html server.py watcher.py css js assets; do ln -sfn ~/.claude-perfect-ui/$f .; done
-cp ~/.claude-perfect-ui/config.json .
+Download the program for your system from [Releases](https://github.com/hpakdaman/claude-perfect-ui/releases) (or build it: `go build ./cmd/claude-perfect-ui`), then run it:
 
-python3 watcher.py &                                # 👀 follow transcripts
-python3 server.py                                   # 🌐 serve the viewer on 127.0.0.1:8787
+```bash
+./claude-perfect-ui            # 👀 follow transcripts + 🌐 serve the viewer on 127.0.0.1:8787
+./claude-perfect-ui help       # other commands: serve, watch, unhook, version
 ```
 
-The hook is optional (the watcher is enough). Example: [`system/claude-hooks.json`](system/claude-hooks.json).
+Data goes to `~/.claude/claude-perfect-ui/`. No hook is needed.
 
 </details>
 
 ### 📋 Requirements
 
-**Required:** Python 3.8+ (standard library only) and Claude Code (run it once so `~/.claude` exists).
+**Required:** Claude Code (run it once so `~/.claude` exists). macOS, Linux or Windows, on x64 or ARM.
 
 **Optional** — the viewer works without these; only the listed feature is missing:
 
 | Needs | Enables | Without it |
 |---|---|---|
-| 🍏 macOS + **iTerm2** (+ `osascript`, built in) | Send prompts / images from the page, open or resume a session from the Projects list | Read-only viewer. Sending shows an error. Sessions in Terminal.app, Linux or Windows can't receive prompts yet. |
+| 🍏 macOS + **iTerm2** (+ `osascript`, built in) | Type prompts / images into the open terminal tab, answer permission questions, open or resume a session in a new tab | Prompts still work: they run in the background with `claude -p --resume`. |
 | 🌐 Internet (jsDelivr CDN) | Fonts, Markdown, code colors, top bar, settings, prompt box | Plain text only, no top bar or prompt box. |
 | `ps` (built in on macOS / Linux) | Knows which terminals are open right now | Falls back to "changed recently" |
-| `git` | Installer updates with `git pull` | Installer downloads a zip (needs `curl`, `wget`, or just Python) |
+| `curl` or `wget` | Installer downloads the program | Build from a clone with Go |
 | `systemd --user` (Linux) | Start at login | Started in the background; run `rtl-start` after login |
 | `xdg-open` (Linux) | `rtl` opens the browser | Open http://127.0.0.1:8787 yourself |
 
@@ -259,7 +249,7 @@ The app is ad-hoc signed, not notarized. The installer clears the quarantine fla
 xattr -dr com.apple.quarantine "/Applications/Claude Perfect UI.app"
 ```
 
-> The app only shows the viewer. The installer keeps `watcher.py` and the web server running.
+> The app only shows the viewer. The installer keeps the `claude-perfect-ui` service running.
 
 ---
 
@@ -267,16 +257,14 @@ xattr -dr com.apple.quarantine "/Applications/Claude Perfect UI.app"
 
 ```mermaid
 flowchart LR
-    A["🧠 Claude Code<br/>~/.claude/projects/*/*.jsonl"] --> B["👀 watcher.py<br/>daemon"]
-    A -. "optional hook" .-> C["🪝 extract.py"]
+    A["🧠 Claude Code<br/>~/.claude/projects/*/*.jsonl"] --> B["👀 watcher<br/>(claude-perfect-ui)"]
     B --> D["📝 sessions/&lt;id&gt;.md<br/>clean, append-only"]
-    C --> D
-    D --> E["🌐 server.py :8787"]
+    D --> E["🌐 web server :8787<br/>(same program)"]
     E --> F["🖥️ index.html<br/>RTL render"]
 ```
 
 1. Claude Code writes every session to a `.jsonl` transcript.
-2. **`watcher.py`** scans live transcripts, reads only new bytes, and writes clean markdown.
+2. The **watcher** (part of the `claude-perfect-ui` program) scans live transcripts, reads only new bytes, and writes clean markdown.
 3. **`index.html`** polls those files and renders them right-to-left.
 
 <details>
@@ -290,12 +278,13 @@ flowchart LR
 | 🎨 `css/viewer.css` | All viewer styles. |
 | 🧩 `js/` | Viewer code, plain scripts, no build: `store` (shared state + settings), `core` (parsing, text direction), `render` (messages, tools), `data` (polling), `modal` (links and files), `controls`, `i18n` (Persian / Arabic / English UI), `settings`, `main` (start). |
 | ⚛️ `js/ui/` | Interactive parts in [Preact](https://preactjs.com) + htm, loaded as ES modules from a CDN (no build): top bar, settings panel, scroll dock, "Claude is working" row, prompt box. |
-| 👀 `watcher.py` | Daemon. Writes typed events (prompts, replies, tools, agent reports) per session and per subagent, saves images to `media/`, keeps the index with token stats. |
-| 🌐 `server.py` | Local web server. Serves the viewer and `/file?path=` so clicked files open in the page (home folder only, secret files blocked). |
-| 🪝 `extract.py` | Hook script. Reads hook JSON on stdin and updates that one session. |
+| ⌨️ `cmd/claude-perfect-ui/` | The program's entry point (`run`, `serve`, `watch`, `unhook`, `version`). |
+| 👀 `internal/app/watcher.go`, `events.go` | Watcher. Writes typed events (prompts, replies, tools, agent reports) per session and per subagent, saves images to `media/`, keeps the index with token stats. |
+| 🌐 `internal/app/server.go` + friends | Local web server on 127.0.0.1. Serves the viewer, `/file?path=` (home folder only, secret files blocked), search, projects, and sending prompts. |
+| 📦 `web.go` | Builds the page files into the program. |
 | 🔧 `config.json` | Settings. |
 | 📥 `install.sh` / `install.ps1` | One-command installers (macOS + Linux / Windows). Re-run to update. |
-| 🧩 `system/` | Service templates (launchd, systemd), the hook helper `settings_hook.py`, and an example hook config. |
+| 🚢 `.github/workflows/release.yml` | Tag `v*` → builds the program for 6 platforms and attaches it to a GitHub release. |
 | 🍏 `Claude-Perfect-UI-macOS.zip` | The ready-built **Claude Perfect UI** macOS app (macOS 12+). |
 | 🖼️ `assets/` | Banner image and the HTML it is rendered from. |
 
@@ -370,7 +359,7 @@ lsof -iTCP:8787 -sTCP:LISTEN
 
 <br>
 
-No. It only **reads** transcripts. The optional hook runs async and never blocks Claude.
+No. It only **reads** transcripts. No hook, nothing added to Claude Code.
 
 </details>
 
@@ -387,7 +376,8 @@ Yes. The installer sets up `systemd --user` on Linux and Task Scheduler on Windo
 
 ## 🗺️ Roadmap
 
-- [x] 📈 Stop `server.log` growing forever (`server.py` keeps no access log)
+- [x] 📈 Stop the log growing forever (no access log)
+- [x] 🐹 One Go program instead of Python (no runtime to install)
 - [ ] 🧹 Clean up old files in `sessions/` and `offsets/`
 - [x] 📌 Remove hard-coded user paths from plists and hook
 - [x] 🛠️ One-line install script

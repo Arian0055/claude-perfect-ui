@@ -400,6 +400,13 @@ function buildTabs(){
     chip.onclick=()=>TM.toggle(it.group);
     chip.oncontextmenu=e=>{ e.preventDefault(); TM.groupMenu(it.group, e.clientX, e.clientY); };
     wrap.appendChild(chip);
+    if (window.TabActions && TabActions.newIn){   // + : start a new session in this project
+      const add=document.createElement('button'); add.className='tg-new'; add.type='button';
+      add.title=tr('New session in this project'); add.setAttribute('aria-label', tr('New session in this project')+': '+it.name);
+      add.innerHTML='<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+      add.onclick=e=>{ e.stopPropagation(); TabActions.newIn(it.group, add); };
+      wrap.appendChild(add);
+    }
     it.tabs.forEach(s=>{ if (!it.info.folded || s.sid===current) wrap.appendChild(mkTab(s,true)); });
     bar.appendChild(wrap);
   });

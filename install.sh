@@ -2,49 +2,57 @@
 # claude-perfect-ui installer for macOS and Linux.
 #
 #   curl -fsSL https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/install.sh | bash
-#   ./install.sh                 (from a local clone: uses the clone, no network)
+#   ./install.sh                 (from a local clone: builds the clone with Go, no download)
 #
+# Installs one small program (no Python, no Node) and runs it as a background service.
 # Re-run it to update. Flags:
 #   --yes          no questions (default when stdin is not a terminal)
 #   --no-app       macOS: don't install the Claude Perfect UI app
-#   --no-hook      don't add the Claude Code hook
 #   --no-aliases   don't add rtl / rtl-log / rtl-restart
-#   --uninstall    remove services, hook, aliases and runtime links
-#   --purge        with --uninstall: also delete session data and ~/.claude-perfect-ui
-#   --dry-run      write files but don't touch services, download the app or open anything
+#   --from-source  build with Go instead of downloading the release binary
+#   --uninstall    remove the service, aliases and program
+#   --purge        with --uninstall: also delete session data (~/.claude/claude-perfect-ui)
+#   --dry-run      show what would happen, change nothing important
 #
-# Code comes from GitHub only. Env: CLAUDE_RTL_DIR (default ~/.claude-perfect-ui).
+# Env: CLAUDE_PERFECT_UI_VERSION=v1.2.3 to install one release (default: the latest).
 set -euo pipefail
 
-REPO_URL="https://github.com/hpakdaman/claude-perfect-ui"
+REPO="hpakdaman/claude-perfect-ui"
+REPO_URL="https://github.com/$REPO"
 APP_NAME="Claude Perfect UI.app"
-URL="http://127.0.0.1:8787"
-CODE_DIR="${CLAUDE_RTL_DIR:-$HOME/.claude-perfect-ui}"
+PORT="${RTL_VIEWER_PORT:-8787}"
+URL="http://127.0.0.1:$PORT"
 RUNTIME="$HOME/.claude/claude-perfect-ui"
-LINKED="index.html watcher.py server.py extract.py css js assets"
-SERVICES="server watcher"
+BIN_DIR="$RUNTIME/bin"
+BIN="$BIN_DIR/claude-perfect-ui"
+LOG="$RUNTIME/claude-perfect-ui.log"
+LABEL="com.claude-perfect-ui"
+UNIT="claude-perfect-ui"
 MARK_BEGIN="# >>> claude-perfect-ui >>>"
 MARK_END="# <<< claude-perfect-ui <<<"
+WEB_FILES="index.html css js assets"
 
-# Old names (the project was called claude-rtl). An install with these is migrated.
-OLD_LABELS="com.hamed.claude-rtl-viewer com.hamed.claude-rtl-viewer-watcher com.claude-rtl.server com.claude-rtl.watcher com.hamed.claude-perfect-ui com.hamed.claude-perfect-ui-watcher"
+# Older installs (Python version, and the claude-rtl name before it). All are migrated.
+OLD_LABELS="com.claude-perfect-ui.server com.claude-perfect-ui.watcher com.hamed.claude-rtl-viewer com.hamed.claude-rtl-viewer-watcher com.claude-rtl.server com.claude-rtl.watcher com.hamed.claude-perfect-ui com.hamed.claude-perfect-ui-watcher"
+OLD_UNITS="claude-perfect-ui-server claude-perfect-ui-watcher claude-rtl-server claude-rtl-watcher"
+OLD_FILES="watcher.py server.py extract.py __pycache__ server.log watcher.log"
 OLD_RUNTIME="$HOME/.claude/claude-rtl-viewer"
-OLD_CODE_DIR="$HOME/.claude-rtl"
-OLD_UNITS="claude-rtl-server claude-rtl-watcher"
+OLD_CODE_DIRS="$HOME/.claude-perfect-ui $HOME/.claude-rtl"
 OLD_APP_NAME="Claude View.app"
 OLD_MARK_BEGIN="# >>> claude-rtl >>>"
 OLD_MARK_END="# <<< claude-rtl <<<"
 
 YES=0; [ -t 0 ] || YES=1
-NO_APP=0; NO_HOOK=0; NO_ALIASES=0; UNINSTALL=0; PURGE=0
+NO_APP=0; NO_ALIASES=0; UNINSTALL=0; PURGE=0; FROM_SOURCE=0
 DRY="${CLAUDE_RTL_DRY_RUN:-0}"
 
 for a in "$@"; do
   case "$a" in
     -y|--yes) YES=1 ;;
     --no-app) NO_APP=1 ;;
-    --no-hook) NO_HOOK=1 ;;
+    --no-hook) ;;  # old flag: there is no hook any more
     --no-aliases) NO_ALIASES=1 ;;
+    --from-source) FROM_SOURCE=1 ;;
     --uninstall) UNINSTALL=1 ;;
     --purge) PURGE=1 ;;
     --dry-run) DRY=1 ;;
@@ -68,34 +76,44 @@ ask() {  # ask "Question" -> 0 for yes (default yes)
 # ---------- 1. checks ----------
 OS="$(uname -s)"
 case "$OS" in
-  Darwin) OS=mac ;;
-  Linux)  OS=linux ;;
+  Darwin) OS=mac; GOOS=darwin ;;
+  Linux)  OS=linux; GOOS=linux ;;
   *) die "Unsupported OS: $OS. On Windows use install.ps1." ;;
 esac
+case "$(uname -m)" in
+  x86_64|amd64) GOARCH=amd64 ;;
+  arm64|aarch64) GOARCH=arm64 ;;
+  *) die "Unsupported CPU: $(uname -m) (supported: x86_64, arm64)" ;;
+esac
+# Rosetta: an Intel shell on an Apple Silicon Mac still gets the native program
+if [ "$OS" = mac ] && [ "$GOARCH" = amd64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ]; then
+  GOARCH=arm64
+fi
 
-find_python() {
-  local c p
-  for c in python3 python; do
-    p="$(command -v "$c" 2>/dev/null)" || continue
-    if "$p" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' 2>/dev/null; then
-      echo "$p"; return 0
-    fi
+# a tool can be on PATH and still not work (macOS /usr/bin/git is a stub until
+# the Xcode command line tools are installed), so run it instead of `command -v`
+have_curl() { curl --version >/dev/null 2>&1; }
+have_wget() { wget --version >/dev/null 2>&1; }
+find_go() {
+  local g
+  for g in "$(command -v go 2>/dev/null || true)" /usr/local/go/bin/go /opt/homebrew/bin/go /usr/local/bin/go "$HOME/go/bin/go" "$HOME/sdk/go/bin/go"; do
+    [ -n "$g" ] && [ -x "$g" ] && "$g" version >/dev/null 2>&1 && { echo "$g"; return 0; }
   done
   return 1
+}
+download() {  # download <url> <file>
+  if have_curl; then curl -fsSL --retry 2 "$1" -o "$2"
+  elif have_wget; then wget -qO "$2" "$1"
+  else return 1; fi
+}
+sha256_of() {
+  if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
+  elif command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  else echo ""; fi
 }
 
 # xml-escape for plist values
 xml() { local s="$1"; s="${s//&/&amp;}"; s="${s//</&lt;}"; s="${s//>/&gt;}"; printf '%s' "$s"; }
-
-# fill a template: render <file> KEY=value ...  (python: safe for any path)
-render() {
-  "$PY" -c 'import sys
-t = open(sys.argv[1], encoding="utf-8").read()
-for kv in sys.argv[2:]:
-    k, v = kv.split("=", 1)
-    t = t.replace("@%s@" % k, v)
-sys.stdout.write(t)' "$@"
-}
 
 # ---------- shell aliases (block between markers) ----------
 rc_file() {
@@ -115,9 +133,8 @@ strip_block() {  # remove our block from a file (if present): strip_block <file>
 }
 
 # ---------- services ----------
-mac_label() { echo "com.claude-perfect-ui.$1"; }
-mac_plist() { echo "$HOME/Library/LaunchAgents/$(mac_label "$1").plist"; }
-unit_file() { echo "$HOME/.config/systemd/user/claude-perfect-ui-$1.service"; }
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+UNIT_FILE="$HOME/.config/systemd/user/$UNIT.service"
 has_systemd_user() { command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; }
 
 mac_unload() {  # mac_unload <label>
@@ -134,247 +151,283 @@ mac_load() {  # mac_load <plist> — bootout can take a moment, so retry
   die "launchctl could not load $1"
 }
 
-stop_nohup() {
-  local s
-  for s in $SERVICES; do
-    if command -v pkill >/dev/null 2>&1; then
-      [ "$DRY" = 1 ] || pkill -f "$RUNTIME/$s.py" 2>/dev/null || true
-    fi
-  done
+stop_old_processes() {  # the Python version (and plain background copies of the Go one)
+  command -v pkill >/dev/null 2>&1 || return 0
+  [ "$DRY" = 1 ] && return 0
+  pkill -f "$RUNTIME/watcher.py" 2>/dev/null || true
+  pkill -f "$RUNTIME/server.py" 2>/dev/null || true
+  pkill -f "$OLD_RUNTIME/watcher.py" 2>/dev/null || true
+  pkill -f "$OLD_RUNTIME/server.py" 2>/dev/null || true
+  pkill -f "$BIN run" 2>/dev/null || true
 }
 
-remove_services() {
-  local s l
+remove_old_services() {
+  local l u
   if [ "$OS" = mac ]; then
-    for s in $SERVICES; do mac_unload "$(mac_label "$s")"; rm -f "$(mac_plist "$s")"; done
-    for l in $OLD_LABELS; do mac_unload "$l"; rm -f "$HOME/Library/LaunchAgents/$l.plist"; done
+    for l in $OLD_LABELS; do
+      if [ -f "$HOME/Library/LaunchAgents/$l.plist" ] || launchctl print "gui/$(id -u)/$l" >/dev/null 2>&1; then
+        mac_unload "$l"; [ "$DRY" = 1 ] || rm -f "$HOME/Library/LaunchAgents/$l.plist"
+        ok "Removed old service $l"
+      fi
+    done
   else
     if has_systemd_user; then
-      for s in $SERVICES; do run systemctl --user disable --now "claude-perfect-ui-$s.service" 2>/dev/null || true; done
-      for u in $OLD_UNITS; do run systemctl --user disable --now "$u.service" 2>/dev/null || true; done
+      for u in $OLD_UNITS; do
+        [ -f "$HOME/.config/systemd/user/$u.service" ] || continue
+        run systemctl --user disable --now "$u.service" 2>/dev/null || true
+        [ "$DRY" = 1 ] || rm -f "$HOME/.config/systemd/user/$u.service"
+        ok "Removed old service $u"
+      done
+      run systemctl --user daemon-reload 2>/dev/null || true
     fi
-    for s in $SERVICES; do rm -f "$(unit_file "$s")"; done
-    for u in $OLD_UNITS; do rm -f "$HOME/.config/systemd/user/$u.service"; done
-    has_systemd_user && run systemctl --user daemon-reload || true
-    stop_nohup
   fi
+  stop_old_processes
+}
+
+remove_service() {
+  if [ "$OS" = mac ]; then
+    mac_unload "$LABEL"; [ "$DRY" = 1 ] || rm -f "$PLIST"
+  else
+    if has_systemd_user; then run systemctl --user disable --now "$UNIT.service" 2>/dev/null || true; fi
+    [ "$DRY" = 1 ] || rm -f "$UNIT_FILE"
+    has_systemd_user && run systemctl --user daemon-reload 2>/dev/null || true
+  fi
+  stop_old_processes
 }
 
 # ---------- uninstall ----------
 if [ "$UNINSTALL" = 1 ]; then
   echo; echo "🧹 Removing claude-perfect-ui"
-  remove_services; ok "Services stopped and removed"
-  PY="$(find_python || true)"
-  HOOKPY=""
-  for d in "$CODE_DIR" "$(cd "$(dirname "${BASH_SOURCE[0]:-.}")" 2>/dev/null && pwd)"; do
-    [ -f "$d/system/settings_hook.py" ] && HOOKPY="$d/system/settings_hook.py" && break
-  done
-  if [ -n "$PY" ] && [ -n "$HOOKPY" ] && [ -f "$HOME/.claude/settings.json" ]; then
-    r="$("$PY" "$HOOKPY" remove "$HOME/.claude/settings.json")" || r="error"
-    case "$r" in removed) ok "Hook removed from ~/.claude/settings.json (backup saved)" ;;
-                 none) ok "No hook to remove" ;;
-                 *) warn "Could not edit ~/.claude/settings.json — remove the extract.py hooks by hand" ;; esac
+  remove_old_services
+  remove_service; ok "Service stopped and removed"
+  if [ -x "$BIN" ] && [ -f "$HOME/.claude/settings.json" ]; then
+    r="$("$BIN" unhook 2>/dev/null)" || r="error"
+    case "$r" in removed) ok "Old hook removed from ~/.claude/settings.json (backup saved)" ;;
+                 error) warn "Could not read ~/.claude/settings.json — check it for extract.py hooks by hand" ;; esac
   fi
   for f in "$HOME/.zshrc" "$HOME/.bashrc"; do
     strip_block "$f" && ok "Aliases removed from $f"
     strip_block "$f" "$OLD_MARK_BEGIN" "$OLD_MARK_END" && ok "Old claude-rtl aliases removed from $f"
   done
-  for f in $LINKED; do
-    if [ -L "$RUNTIME/$f" ] || [ -f "$RUNTIME/$f" ]; then rm -f "$RUNTIME/$f"; fi
+  [ "$DRY" = 1 ] || rm -rf "$BIN_DIR"
+  for f in $WEB_FILES $OLD_FILES; do
+    if [ -L "$RUNTIME/$f" ]; then [ "$DRY" = 1 ] || rm -f "$RUNTIME/$f"; fi
   done
-  ok "Runtime links removed"
+  ok "Program removed"
   if [ "$PURGE" = 1 ]; then
-    rm -rf "$RUNTIME"; ok "Deleted $RUNTIME"
-    if [ -d "$CODE_DIR" ] && [ "$CODE_DIR" = "${CLAUDE_RTL_DIR:-$HOME/.claude-perfect-ui}" ]; then
-      rm -rf "$CODE_DIR"; ok "Deleted $CODE_DIR"
-    fi
+    [ "$DRY" = 1 ] || rm -rf "$RUNTIME"; ok "Deleted $RUNTIME"
   else
     info "Session data kept in $RUNTIME (use --purge to delete)"
   fi
+  for d in $OLD_CODE_DIRS; do [ -d "$d" ] && info "Old code folder $d is not used any more. Remove it with: rm -rf \"$d\""; done
   [ "$OS" = mac ] && [ -d "/Applications/$APP_NAME" ] && info "Claude Perfect UI app kept. Remove it with: rm -rf \"/Applications/$APP_NAME\""
   echo; echo "Done. 👋"; exit 0
 fi
 
 echo; echo "🌙 Installing claude-perfect-ui"
-
-# ---------- 0. migrate an old claude-rtl install ----------
-# Stop the old services first, then move the code folder and the session data
-# (sessions/, offsets/, archive/, media/, config.json ...) to the new names.
-migrate_old() {
-  local found=0 l u e
-  if [ -d "$OLD_RUNTIME" ] && [ ! -L "$OLD_RUNTIME" ]; then found=1; fi
-  if [ -d "$OLD_CODE_DIR" ] && [ ! -L "$OLD_CODE_DIR" ]; then found=1; fi
-  [ "$found" = 1 ] || return 0
-  info "Found an old claude-rtl install. Moving it to claude-perfect-ui."
-  if [ "$OS" = mac ]; then
-    for l in $OLD_LABELS; do mac_unload "$l"; done
-  else
-    if has_systemd_user; then
-      for u in $OLD_UNITS; do run systemctl --user disable --now "$u.service" 2>/dev/null || true; done
-    fi
-    if command -v pkill >/dev/null 2>&1 && [ "$DRY" != 1 ]; then
-      pkill -f "$OLD_RUNTIME/watcher.py" 2>/dev/null || true
-      pkill -f "$OLD_RUNTIME/server.py" 2>/dev/null || true
-    fi
-  fi
-  [ "$DRY" = 1 ] && { info "[dry-run] would move $OLD_RUNTIME -> $RUNTIME and $OLD_CODE_DIR -> $CODE_DIR"; return 0; }
-  # code folder (only the default one; a custom CLAUDE_RTL_DIR is left alone)
-  if [ -d "$OLD_CODE_DIR" ] && [ ! -L "$OLD_CODE_DIR" ] && [ ! -e "$CODE_DIR" ] && [ "$CODE_DIR" = "$HOME/.claude-perfect-ui" ]; then
-    mv "$OLD_CODE_DIR" "$CODE_DIR"
-    [ -d "$CODE_DIR/.git" ] && have_git && git -C "$CODE_DIR" remote set-url origin "$REPO_URL.git" 2>/dev/null || true
-    ok "Moved code: $OLD_CODE_DIR -> $CODE_DIR"
-  fi
-  # runtime data
-  if [ -d "$OLD_RUNTIME" ] && [ ! -L "$OLD_RUNTIME" ]; then
-    if [ ! -e "$RUNTIME" ]; then
-      mv "$OLD_RUNTIME" "$RUNTIME"
-      ok "Moved session data: $OLD_RUNTIME -> $RUNTIME"
-    else
-      for e in "$OLD_RUNTIME"/* "$OLD_RUNTIME"/.[!.]*; do
-        [ -e "$e" ] || [ -L "$e" ] || continue
-        [ -L "$e" ] && continue                                  # old links are re-made below
-        t="$RUNTIME/$(basename "$e")"
-        if [ -d "$e" ] && [ -d "$t" ] && [ ! -L "$t" ]; then     # both have sessions/ etc: merge files
-          for c in "$e"/* "$e"/.[!.]*; do
-            [ -e "$c" ] || continue
-            [ -e "$t/$(basename "$c")" ] || mv "$c" "$t/"        # never overwrite new data
-          done
-          continue
-        fi
-        [ -e "$t" ] && continue                                  # never overwrite new data
-        mv "$e" "$RUNTIME/"
-      done
-      ok "Moved session data from $OLD_RUNTIME into $RUNTIME (anything left there was a duplicate)"
-    fi
-  fi
-}
-have_git()  { git --version >/dev/null 2>&1; }
-migrate_old
-for f in "$HOME/.zshrc" "$HOME/.bashrc"; do
-  strip_block "$f" "$OLD_MARK_BEGIN" "$OLD_MARK_END" && ok "Removed the old claude-rtl aliases from $f"
-done
-
-PY="$(find_python)" || die "Python 3.8+ not found. Install it from https://www.python.org and run this again."
-ok "Python: $PY ($("$PY" -c 'import platform; print(platform.python_version())'))"
 [ -d "$HOME/.claude" ] || die "~/.claude not found. Install Claude Code and run it once first: https://claude.com/claude-code"
 ok "Claude Code folder found"
 
-# ---------- 2. get the code ----------
+# ---------- 2. get the program ----------
 SELF_DIR=""
 if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
   SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fi
+IS_CLONE=0
+[ -n "$SELF_DIR" ] && [ -f "$SELF_DIR/go.mod" ] && [ -f "$SELF_DIR/cmd/claude-perfect-ui/main.go" ] && IS_CLONE=1
 
-# a tool can be on PATH and still not work (macOS /usr/bin/git is a stub until
-# the Xcode command line tools are installed), so run it instead of `command -v`
-have_git()  { git --version >/dev/null 2>&1; }
-have_curl() { curl --version >/dev/null 2>&1; }
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+NEW_BIN="$TMP/claude-perfect-ui"
 
-fetch_tarball() {  # download main.tar.gz from GitHub into $CODE_DIR (curl, wget, or Python)
-  local tmp; tmp="$(mktemp -d)"
-  local tgz="$REPO_URL/archive/refs/heads/main.tar.gz"
-  if have_curl; then curl -fsSL "$tgz" -o "$tmp/src.tgz" || { rm -rf "$tmp"; return 1; }
-  elif wget --version >/dev/null 2>&1; then wget -qO "$tmp/src.tgz" "$tgz" || { rm -rf "$tmp"; return 1; }
-  else
-    "$PY" -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' "$tgz" "$tmp/src.tgz" \
-      || { rm -rf "$tmp"; return 1; }
-  fi
-  tar -xzf "$tmp/src.tgz" -C "$tmp" || { rm -rf "$tmp"; return 1; }
-  rm -rf "$CODE_DIR"; mv "$tmp"/claude-perfect-ui-*/ "$CODE_DIR"; rm -rf "$tmp"
+build_from() {  # build_from <source dir>
+  local go ver
+  go="$(find_go)" || return 1
+  ver="$(git -C "$1" describe --tags --always --dirty 2>/dev/null || echo dev)"
+  info "Building with $("$go" version | cut -d' ' -f3) …"
+  (cd "$1" && CGO_ENABLED=0 "$go" build -trimpath \
+    -ldflags "-s -w -X github.com/$REPO/internal/app.Version=$ver" \
+    -o "$NEW_BIN" ./cmd/claude-perfect-ui)
 }
 
-if [ -n "$SELF_DIR" ] && [ -f "$SELF_DIR/watcher.py" ] && [ -f "$SELF_DIR/index.html" ]; then
-  SRC="$SELF_DIR"
-  ok "Using local copy: $SRC"
-elif [ -d "$CODE_DIR/.git" ] && have_git; then
-  git -C "$CODE_DIR" pull --ff-only -q || warn "git pull failed — keeping the current version"
-  SRC="$CODE_DIR"; ok "Updated code in $CODE_DIR"
-elif have_git && { rm -rf "$CODE_DIR.tmp"; git clone -q --depth 1 "$REPO_URL.git" "$CODE_DIR.tmp"; }; then
-  rm -rf "$CODE_DIR"; mv "$CODE_DIR.tmp" "$CODE_DIR"
-  SRC="$CODE_DIR"; ok "Downloaded code to $CODE_DIR"
+download_release() {
+  local asset="claude-perfect-ui-$GOOS-$GOARCH" base want got
+  if [ -n "${CLAUDE_PERFECT_UI_VERSION:-}" ]; then base="$REPO_URL/releases/download/$CLAUDE_PERFECT_UI_VERSION"
+  else base="$REPO_URL/releases/latest/download"; fi
+  download "$base/$asset" "$NEW_BIN" || return 1
+  if download "$base/checksums.txt" "$TMP/checksums.txt"; then
+    want="$(awk -v a="$asset" '$2==a || $2=="*"a {print $1}' "$TMP/checksums.txt")"
+    got="$(sha256_of "$NEW_BIN")"
+    if [ -n "$want" ] && [ -n "$got" ] && [ "$want" != "$got" ]; then
+      die "Checksum mismatch for $asset (download damaged or changed). Nothing was installed."
+    fi
+    [ -n "$want" ] && [ -n "$got" ] && ok "Checksum verified"
+  else
+    warn "No checksums.txt in the release; skipped the checksum check"
+  fi
+  chmod +x "$NEW_BIN"
+}
+
+if [ "$IS_CLONE" = 1 ] && find_go >/dev/null; then
+  build_from "$SELF_DIR" || die "Build failed (see above)."
+  ok "Built from your clone: $SELF_DIR"
+elif [ "$FROM_SOURCE" = 1 ]; then
+  find_go >/dev/null || die "--from-source needs Go (https://go.dev/dl). Or run without it to download the program."
+  download "$REPO_URL/archive/refs/heads/main.tar.gz" "$TMP/src.tgz" || die "Download failed. Check your network."
+  mkdir -p "$TMP/src" && tar -xzf "$TMP/src.tgz" -C "$TMP/src" --strip-components 1
+  build_from "$TMP/src" || die "Build failed (see above)."
+  ok "Built from the latest source"
 else
-  rm -rf "$CODE_DIR.tmp"
-  have_git && warn "git clone failed — trying the zip download instead"
-  fetch_tarball || die "Download failed. Check your network."
-  SRC="$CODE_DIR"; ok "Downloaded code to $CODE_DIR (no git; re-run to update)"
+  [ "$IS_CLONE" = 1 ] && info "Go not found, so downloading the release instead of building your clone"
+  have_curl || have_wget || die "Need curl or wget to download the program."
+  if download_release; then
+    ok "Downloaded claude-perfect-ui ($GOOS/$GOARCH)"
+  elif find_go >/dev/null && download "$REPO_URL/archive/refs/heads/main.tar.gz" "$TMP/src.tgz"; then
+    warn "No release download for $GOOS/$GOARCH; building from source with Go"
+    mkdir -p "$TMP/src" && tar -xzf "$TMP/src.tgz" -C "$TMP/src" --strip-components 1
+    build_from "$TMP/src" || die "Build failed (see above)."
+  else
+    die "Could not download the program from $REPO_URL/releases. Check your network, or install Go and run with --from-source."
+  fi
 fi
-for f in $LINKED config.json system/settings_hook.py; do
-  [ -e "$SRC/$f" ] || die "Missing $f in $SRC"
+"$NEW_BIN" version >/dev/null 2>&1 || die "The program does not run on this system ($GOOS/$GOARCH)."
+VERSION="$("$NEW_BIN" version)"
+
+# ---------- 3. migrate older installs ----------
+# Python version: two services (server + watcher) and a hook. claude-rtl: other names too.
+remove_old_services
+
+if [ -d "$OLD_RUNTIME" ] && [ ! -L "$OLD_RUNTIME" ]; then
+  if [ "$DRY" = 1 ]; then info "[dry-run] would move session data $OLD_RUNTIME -> $RUNTIME"
+  elif [ ! -e "$RUNTIME" ]; then
+    mv "$OLD_RUNTIME" "$RUNTIME"; ok "Moved session data: $OLD_RUNTIME -> $RUNTIME"
+  else
+    for e in "$OLD_RUNTIME"/* "$OLD_RUNTIME"/.[!.]*; do
+      [ -e "$e" ] || continue
+      [ -L "$e" ] && continue
+      t="$RUNTIME/$(basename "$e")"
+      if [ -d "$e" ] && [ -d "$t" ] && [ ! -L "$t" ]; then    # both have sessions/ etc: merge files
+        for c in "$e"/* "$e"/.[!.]*; do
+          [ -e "$c" ] || continue
+          [ -e "$t/$(basename "$c")" ] || mv "$c" "$t/"       # never overwrite new data
+        done
+        continue
+      fi
+      [ -e "$t" ] || mv "$e" "$RUNTIME/"
+    done
+    ok "Moved session data from $OLD_RUNTIME into $RUNTIME"
+  fi
+fi
+for f in "$HOME/.zshrc" "$HOME/.bashrc"; do
+  strip_block "$f" "$OLD_MARK_BEGIN" "$OLD_MARK_END" && ok "Removed the old claude-rtl aliases from $f"
 done
 
-# ---------- 3. runtime links ----------
-mkdir -p "$RUNTIME"
-for f in $LINKED; do
-  # a real folder in the way (old manual setup) -> move it aside, never delete it
-  if [ -d "$RUNTIME/$f" ] && [ ! -L "$RUNTIME/$f" ]; then mv "$RUNTIME/$f" "$RUNTIME/$f.bak-$(date +%s)"; fi
-  ln -sfn "$SRC/$f" "$RUNTIME/$f"
-done
-if [ -L "$RUNTIME/config.json" ] && [ ! -e "$RUNTIME/config.json" ]; then rm -f "$RUNTIME/config.json"; fi
-if [ -e "$RUNTIME/config.json" ]; then
-  ok "Linked files into $RUNTIME (kept your config.json)"
+# ---------- 4. install the program + runtime folder ----------
+mkdir -p "$RUNTIME" "$BIN_DIR"
+if [ "$DRY" = 1 ]; then info "[dry-run] install $BIN"
 else
-  cp "$SRC/config.json" "$RUNTIME/config.json"
-  ok "Linked files into $RUNTIME"
+  cp "$NEW_BIN" "$BIN.new" && chmod 755 "$BIN.new" && mv -f "$BIN.new" "$BIN"
+fi
+ok "Installed $BIN ($VERSION)"
+for f in $OLD_FILES; do  # leftovers of the Python version
+  if [ -L "$RUNTIME/$f" ] || [ -e "$RUNTIME/$f" ]; then [ "$DRY" = 1 ] || rm -rf "${RUNTIME:?}/$f"; fi
+done
+# Web files are built into the program. From a clone, link them instead, so edits show
+# up on reload without a rebuild. A real old copy is moved aside, never deleted.
+for f in $WEB_FILES; do
+  t="$RUNTIME/$f"
+  if [ -e "$t" ] && [ ! -L "$t" ]; then [ "$DRY" = 1 ] || mv "$t" "$t.bak-$(date +%s)"; fi
+  if [ "$IS_CLONE" = 1 ]; then [ "$DRY" = 1 ] || ln -sfn "$SELF_DIR/$f" "$t"
+  else [ "$DRY" = 1 ] || rm -f "$t"; fi
+done
+[ "$IS_CLONE" = 1 ] && ok "Web files linked from your clone (edit + reload, no rebuild)"
+if [ ! -e "$RUNTIME/config.json" ]; then
+  [ -L "$RUNTIME/config.json" ] && rm -f "$RUNTIME/config.json"   # a broken link from an old install
+  info "config.json will be created on first start"
+else
+  ok "Kept your config.json"
 fi
 
-# ---------- 4. services ----------
+# the program reads transcripts itself; the old extract.py hook only costs time now
+if [ "$DRY" = 1 ]; then r=none; info "[dry-run] $BIN unhook"
+else r="$("$BIN" unhook 2>&1)" || r="error: $r"; fi
+case "$r" in
+  removed) ok "Removed the old hook from ~/.claude/settings.json (backup saved)" ;;
+  none) ;;
+  *) warn "Could not check ~/.claude/settings.json for the old hook ($r)" ;;
+esac
+
+# ---------- 5. service ----------
 SERVICE_MODE=""
 if [ "$OS" = mac ]; then
   mkdir -p "$HOME/Library/LaunchAgents"
-  for l in $OLD_LABELS; do  # migrate from the old hand-made plists
-    if [ -f "$HOME/Library/LaunchAgents/$l.plist" ]; then
-      mac_unload "$l"; [ "$DRY" = 1 ] || rm -f "$HOME/Library/LaunchAgents/$l.plist"
-      ok "Removed old service $l"
-    fi
-  done
-  for s in $SERVICES; do
-    p="$(mac_plist "$s")"
-    render "$SRC/system/launchd.plist.in" \
-      "LABEL=$(mac_label "$s")" "PYTHON=$(xml "$PY")" "SCRIPT=$(xml "$RUNTIME/$s.py")" \
-      "RUNTIME=$(xml "$RUNTIME")" "LOG=$(xml "$RUNTIME/$s.log")" >"$p"
-    mac_unload "$(mac_label "$s")"
-    mac_load "$p"
-  done
+  cat >"$TMP/plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>$LABEL</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>$(xml "$BIN")</string>
+        <string>run</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>$(xml "$RUNTIME")</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>RTL_VIEWER_PORT</key>
+        <string>$PORT</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>StandardOutPath</key>
+    <string>$(xml "$LOG")</string>
+    <key>StandardErrorPath</key>
+    <string>$(xml "$LOG")</string>
+</dict>
+</plist>
+PLIST
+  if [ "$DRY" = 1 ]; then info "[dry-run] write $PLIST"; else cp "$TMP/plist" "$PLIST"; fi
+  mac_unload "$LABEL"
+  mac_load "$PLIST"
   SERVICE_MODE=launchd
-  ok "Services running (launchd: com.claude-perfect-ui.server, com.claude-perfect-ui.watcher)"
+  ok "Service running (launchd: $LABEL)"
 elif has_systemd_user || [ "$DRY" = 1 ]; then
-  mkdir -p "$HOME/.config/systemd/user"
-  for s in $SERVICES; do
-    render "$SRC/system/systemd.service.in" \
-      "NAME=$s" "PYTHON=$PY" "SCRIPT=$RUNTIME/$s.py" "RUNTIME=$RUNTIME" "LOG=$RUNTIME/$s.log" >"$(unit_file "$s")"
-  done
-  stop_nohup
-  run systemctl --user daemon-reload
-  for s in $SERVICES; do
-    run systemctl --user enable -q "claude-perfect-ui-$s.service"
-    run systemctl --user restart "claude-perfect-ui-$s.service"
-  done
-  SERVICE_MODE=systemd
-  ok "Services running (systemd --user: claude-perfect-ui-server, claude-perfect-ui-watcher)"
-else
-  stop_nohup
-  for s in $SERVICES; do
-    if [ "$DRY" = 1 ]; then info "[dry-run] nohup $PY $RUNTIME/$s.py &"
-    else nohup "$PY" "$RUNTIME/$s.py" >>"$RUNTIME/$s.log" 2>&1 </dev/null & fi
-  done
-  SERVICE_MODE=nohup
-  ok "Services started in the background"
-  warn "No systemd user session (WSL?). They won't start after a reboot by themselves."
-  info "Run 'rtl-start' (added to your shell) after login, or add it to your startup."
-fi
+  mkdir -p "$(dirname "$UNIT_FILE")"
+  cat >"$TMP/unit" <<UNITEOF
+[Unit]
+Description=claude-perfect-ui (Claude Code sessions in your browser)
 
-# ---------- 5. Claude Code hook ----------
-if [ "$NO_HOOK" = 1 ]; then
-  info "Skipped the Claude Code hook (--no-hook)"
+[Service]
+ExecStart="$BIN" run
+WorkingDirectory=$RUNTIME
+Environment=RTL_VIEWER_PORT=$PORT
+Restart=always
+RestartSec=3
+StandardOutput=append:$LOG
+StandardError=append:$LOG
+
+[Install]
+WantedBy=default.target
+UNITEOF
+  if [ "$DRY" = 1 ]; then info "[dry-run] write $UNIT_FILE"; else cp "$TMP/unit" "$UNIT_FILE"; fi
+  run systemctl --user daemon-reload
+  run systemctl --user enable -q "$UNIT.service"
+  run systemctl --user restart "$UNIT.service"
+  SERVICE_MODE=systemd
+  ok "Service running (systemd --user: $UNIT)"
 else
-  if r="$("$PY" "$SRC/system/settings_hook.py" add "$HOME/.claude/settings.json" "$PY" "$RUNTIME/extract.py")"; then
-    case "$r" in
-      added) ok "Hook set in ~/.claude/settings.json (backup saved)" ;;
-      *)     ok "Hook already in ~/.claude/settings.json" ;;
-    esac
-  else
-    warn "Could not edit ~/.claude/settings.json (is it valid JSON?). Skipped the hook."
-  fi
+  if [ "$DRY" = 1 ]; then info "[dry-run] nohup $BIN run &"
+  else nohup "$BIN" run >>"$LOG" 2>&1 </dev/null & fi
+  SERVICE_MODE=nohup
+  ok "Started in the background"
+  warn "No systemd user session (WSL?). It won't start after a reboot by itself."
+  info "Run 'rtl-start' (added to your shell) after login, or add it to your startup."
 fi
 
 # ---------- 6. aliases ----------
@@ -383,28 +436,25 @@ if [ "$NO_ALIASES" = 1 ]; then
 else
   RC="$(rc_file)"
   case "$SERVICE_MODE" in
-    launchd)
-      OPEN_CMD="open $URL"
-      RESTART_CMD='launchctl kickstart -k gui/$(id -u)/com.claude-perfect-ui.watcher; launchctl kickstart -k gui/$(id -u)/com.claude-perfect-ui.server' ;;
-    systemd)
-      OPEN_CMD="xdg-open $URL"
-      RESTART_CMD='systemctl --user restart claude-perfect-ui-watcher claude-perfect-ui-server' ;;
-    *)
-      OPEN_CMD="xdg-open $URL"
-      RESTART_CMD='pkill -f "$HOME/.claude/claude-perfect-ui/watcher.py"; pkill -f "$HOME/.claude/claude-perfect-ui/server.py"; rtl-start' ;;
+    launchd) OPEN_CMD="open $URL"; RESTART_CMD="launchctl kickstart -k gui/\$(id -u)/$LABEL" ;;
+    systemd) OPEN_CMD="xdg-open $URL"; RESTART_CMD="systemctl --user restart $UNIT" ;;
+    *)       OPEN_CMD="xdg-open $URL"; RESTART_CMD="pkill -f '$BIN run'; sleep 0.5; rtl-start" ;;
   esac
   existed=0; strip_block "$RC" && existed=1
-  {
-    echo "$MARK_BEGIN"
-    echo "# claude-perfect-ui — RTL viewer for Claude Code ($URL). Managed by install.sh."
-    echo "alias rtl='$OPEN_CMD'"
-    echo "alias rtl-log='tail -f \"\$HOME/.claude/claude-perfect-ui/watcher.log\"'"
-    if [ "$SERVICE_MODE" = nohup ]; then
-      echo "rtl-start() { for s in watcher server; do pgrep -f \"\$HOME/.claude/claude-perfect-ui/\$s.py\" >/dev/null || nohup \"$PY\" \"\$HOME/.claude/claude-perfect-ui/\$s.py\" >>\"\$HOME/.claude/claude-perfect-ui/\$s.log\" 2>&1 </dev/null & done; }"
-    fi
-    echo "rtl-restart() { $RESTART_CMD; echo 'claude-perfect-ui restarted'; }"
-    echo "$MARK_END"
-  } >>"$RC"
+  if [ "$DRY" = 1 ]; then info "[dry-run] add aliases to $RC"
+  else
+    {
+      echo "$MARK_BEGIN"
+      echo "# claude-perfect-ui — Claude Code sessions in your browser ($URL). Managed by install.sh."
+      echo "alias rtl='$OPEN_CMD'"
+      echo "alias rtl-log='tail -f \"$LOG\"'"
+      if [ "$SERVICE_MODE" = nohup ]; then
+        echo "rtl-start() { pgrep -f '$BIN run' >/dev/null || nohup '$BIN' run >>'$LOG' 2>&1 </dev/null & }"
+      fi
+      echo "rtl-restart() { $RESTART_CMD; echo 'claude-perfect-ui restarted'; }"
+      echo "$MARK_END"
+    } >>"$RC"
+  fi
   if [ "$existed" = 1 ]; then ok "Aliases updated in $RC"; else ok "Aliases added to $RC (rtl, rtl-log, rtl-restart)"; fi
 fi
 
@@ -414,19 +464,16 @@ if [ "$OS" = mac ]; then
   for d in /Applications "$HOME/Applications"; do [ -d "$d/$APP_NAME" ] && APP_PATH="$d/$APP_NAME"; done
   if [ -n "$APP_PATH" ]; then
     ok "Claude Perfect UI app already installed"
-  elif [ -z "$APP_PATH" ] && [ -d "/Applications/$OLD_APP_NAME" ] && [ "$NO_APP" = 1 ]; then
-    info "The old Claude View app is still in /Applications. It keeps working; the new app is Claude Perfect UI."
   elif [ "$NO_APP" = 1 ]; then
     info "Skipped the Claude Perfect UI app (--no-app)"
   elif [ "$DRY" = 1 ]; then
     info "[dry-run] would install $APP_NAME from Claude-Perfect-UI-macOS.zip"
   elif ask "Install the Claude Perfect UI app (a small Mac window for the viewer)?"; then
-    tmp="$(mktemp -d)"
-    # the built app ships in the repo root (Claude-Perfect-UI-macOS.zip); use the local copy when we have one
-    if { [ -f "$SRC/Claude-Perfect-UI-macOS.zip" ] && cp "$SRC/Claude-Perfect-UI-macOS.zip" "$tmp/app.zip"; } \
-       || curl -fsSL "$REPO_URL/raw/main/Claude-Perfect-UI-macOS.zip" -o "$tmp/app.zip" 2>/dev/null; then
-      unzip -q "$tmp/app.zip" -d "$tmp/x"
-      found="$(find "$tmp/x" -maxdepth 3 -type d \( -name "$APP_NAME" -o -name "$OLD_APP_NAME" \) | head -n 1)"
+    # the built app ships in the repo root; use the local copy when we have one
+    if { [ "$IS_CLONE" = 1 ] && [ -f "$SELF_DIR/Claude-Perfect-UI-macOS.zip" ] && cp "$SELF_DIR/Claude-Perfect-UI-macOS.zip" "$TMP/app.zip"; } \
+       || download "$REPO_URL/raw/main/Claude-Perfect-UI-macOS.zip" "$TMP/app.zip" 2>/dev/null; then
+      unzip -q "$TMP/app.zip" -d "$TMP/x"
+      found="$(find "$TMP/x" -maxdepth 3 -type d \( -name "$APP_NAME" -o -name "$OLD_APP_NAME" \) | head -n 1)"
       dest=/Applications; [ -w "$dest" ] || { dest="$HOME/Applications"; mkdir -p "$dest"; }
       if [ -n "$found" ]; then
         rm -rf "${dest:?}/$APP_NAME"; ditto "$found" "$dest/$APP_NAME"
@@ -438,25 +485,24 @@ if [ "$OS" = mac ]; then
     else
       warn "Could not download the app from GitHub. Skipped (the browser works fine)."
     fi
-    rm -rf "$tmp"
   fi
 fi
+for d in $OLD_CODE_DIRS; do
+  [ -d "$d" ] && [ "$d" != "$SELF_DIR" ] && info "Old code folder $d is not used any more. You can remove it: rm -rf \"$d\""
+done
 
 # ---------- 8. health check ----------
 if [ "$DRY" = 1 ]; then
   info "[dry-run] skipped the health check"
   echo; echo "Dry run done."; exit 0
 fi
-if "$PY" - "$URL" <<'PY'
-import sys, time, urllib.request
-for _ in range(20):
-    try:
-        urllib.request.urlopen(sys.argv[1], timeout=1); sys.exit(0)
-    except Exception:
-        time.sleep(0.25)
-sys.exit(1)
-PY
-then
+up() {  # bash's /dev/tcp: no curl needed
+  if have_curl; then curl -fsS -o /dev/null --max-time 1 "$URL/token" 2>/dev/null; return; fi
+  (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null
+}
+alive=0
+for _ in $(seq 1 40); do up && { alive=1; break; }; sleep 0.25; done
+if [ "$alive" = 1 ]; then
   ok "Viewer is up at $URL"
   if [ "$OS" = mac ]; then
     if [ -n "$APP_PATH" ]; then open "$APP_PATH" || true; else open "$URL" || true; fi
@@ -466,8 +512,6 @@ then
   echo; echo "🎉 Done. Open a new terminal to use: rtl, rtl-log, rtl-restart"
 else
   warn "The viewer did not answer at $URL. Last log lines:"
-  for s in $SERVICES; do
-    [ -f "$RUNTIME/$s.log" ] && { echo "  --- $s.log"; tail -n 10 "$RUNTIME/$s.log" | sed 's/^/  /'; }
-  done
+  [ -f "$LOG" ] && tail -n 15 "$LOG" | sed 's/^/  /'
   exit 1
 fi

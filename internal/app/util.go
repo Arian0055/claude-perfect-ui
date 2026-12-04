@@ -20,22 +20,32 @@ import (
 var Version = "dev"
 
 var (
-	Home        = homeDir()
-	Base        = filepath.Join(Home, ".claude", "claude-perfect-ui") // runtime folder: sessions/, media/, config.json
-	SessDir     = filepath.Join(Base, "sessions")
-	ArcDir      = filepath.Join(Base, "archive")
-	OffDir      = filepath.Join(Base, "offsets")
-	MediaDir    = filepath.Join(Base, "media")
-	UploadsDir  = filepath.Join(Base, "media", "uploads")
-	ProjectsDir = filepath.Join(Home, ".claude", "projects")
-	ClaudeSess  = filepath.Join(Home, ".claude", "sessions") // <pid>.json of running Claude Code processes
-	HistoryFile = filepath.Join(Home, ".claude", "history.jsonl")
+	Home         = homeDir()
+	Base         = baseDir() // runtime folder: sessions/, media/, config.json
+	SessDir      = filepath.Join(Base, "sessions")
+	ArcDir       = filepath.Join(Base, "archive")
+	OffDir       = filepath.Join(Base, "offsets")
+	MediaDir     = filepath.Join(Base, "media")
+	UploadsDir   = filepath.Join(Base, "media", "uploads")
+	ProjectsDir  = filepath.Join(Home, ".claude", "projects")
+	ClaudeSess   = filepath.Join(Home, ".claude", "sessions") // <pid>.json of running Claude Code processes
+	HistoryFile  = filepath.Join(Home, ".claude", "history.jsonl")
 	SettingsFile = filepath.Join(Home, ".claude", "settings.json")
-	PlansDir    = filepath.Join(Home, ".claude", "plans")
+	PlansDir     = filepath.Join(Home, ".claude", "plans")
 
 	IsMac = runtime.GOOS == "darwin"
 	IsWin = runtime.GOOS == "windows"
 )
+
+// baseDir: CLAUDE_PERFECT_UI_HOME (tests, a second copy) or ~/.claude/claude-perfect-ui.
+func baseDir() string {
+	if b := os.Getenv("CLAUDE_PERFECT_UI_HOME"); b != "" {
+		if a, err := filepath.Abs(b); err == nil {
+			return a
+		}
+	}
+	return filepath.Join(Home, ".claude", "claude-perfect-ui")
+}
 
 func homeDir() string {
 	h, err := os.UserHomeDir()

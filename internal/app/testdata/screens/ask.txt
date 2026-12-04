@@ -1,0 +1,16 @@
+⏺ I have a question.
+
+────────────────────────────────────────────────────────────────────────────────
+ ←  ☐ Layout  ☐ Color  ✔ Submit  →
+
+Which layout do you want for the page?
+
+❯ 1. Sidebar
+     A fixed sidebar on the left
+  2. Top bar
+     Navigation at the top
+  3. Type something.
+────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

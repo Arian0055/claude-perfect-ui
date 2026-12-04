@@ -1,0 +1,3 @@
+ Some other dialog
+ Pick a theme
+ Enter to confirm · Esc to exit

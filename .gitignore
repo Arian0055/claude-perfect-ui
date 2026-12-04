@@ -9,3 +9,6 @@ macapp/
 *.zip
 !Claude-Perfect-UI-macOS.zip
 .playwright-mcp/
+
+# old Python version, kept locally for reference (not in git)
+_archive/

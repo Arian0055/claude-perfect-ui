@@ -1,0 +1,35 @@
+{
+ "detail": "",
+ "hint": "ctrl+g to edit in VS Code · ~/.claude/plans/nope.md",
+ "kind": "plan",
+ "multi": false,
+ "options": [
+  {
+   "desc": "",
+   "kind": "always",
+   "label": "Yes, and auto-accept edits",
+   "n": 1,
+   "sel": true
+  },
+  {
+   "desc": "",
+   "kind": "always",
+   "label": "Yes, and manually approve edits",
+   "n": 2,
+   "sel": false
+  },
+  {
+   "desc": "",
+   "kind": "deny",
+   "label": "No, keep planning",
+   "n": 3,
+   "sel": false
+  }
+ ],
+ "pending": true,
+ "plan": "",
+ "question": "Would you like to proceed?",
+ "sig": "703a9fb7fc2f2b82",
+ "tabs": "",
+ "tool": ""
+}

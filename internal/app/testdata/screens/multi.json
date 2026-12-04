@@ -1,0 +1,60 @@
+{
+ "detail": "",
+ "hasSubmit": true,
+ "hint": "Enter to select · Space to select · Esc to cancel",
+ "kind": "ask",
+ "multi": true,
+ "notes": false,
+ "options": [
+  {
+   "checked": true,
+   "desc": "",
+   "kind": "allow",
+   "label": "Dark mode",
+   "n": 1,
+   "sel": true
+  },
+  {
+   "checked": false,
+   "desc": "",
+   "kind": "allow",
+   "label": "Search",
+   "n": 2,
+   "sel": false
+  },
+  {
+   "checked": false,
+   "desc": "",
+   "kind": "allow",
+   "label": "Export",
+   "n": 3,
+   "sel": false
+  },
+  {
+   "desc": "",
+   "kind": "input",
+   "label": "Type something",
+   "n": 4,
+   "sel": false
+  },
+  {
+   "desc": "",
+   "kind": "chat",
+   "label": "Chat about this",
+   "n": 5,
+   "sel": false
+  }
+ ],
+ "pending": true,
+ "question": "Which features do you want to enable now?",
+ "review": false,
+ "sig": "7bffb15c48ebaf43",
+ "steps": [
+  {
+   "done": true,
+   "label": "Features"
+  }
+ ],
+ "tabs": "←  ☒ Features  ✔ Submit  →",
+ "tool": ""
+}

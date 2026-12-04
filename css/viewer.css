@@ -1497,3 +1497,21 @@ body.rtlui .cmp-pend{ direction:rtl; font-family:'Inter Variable','Vazirmatn',sy
 .composer.busy .cmp-send:not(.cmp-stop){ position:relative; opacity:1; }
 .composer.busy .cmp-send:not(.cmp-stop)::after{ content:''; position:absolute; width:15px; height:15px; border-radius:50%; border:2px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color:currentColor; animation:cpSpin .7s linear infinite; }
 @media (prefers-reduced-motion:reduce){ .cmp-pend, .cmp-pend .cp-spin, .composer.busy .cmp-send::after{ animation:none; } }
+
+/* + next to a group name: new session in that project */
+.tg-new{ flex-shrink:0; display:inline-grid; place-items:center; width:22px; height:22px; padding:0; border:0; border-radius:6px; background:none; color:var(--muted); cursor:pointer; opacity:.55; transition:opacity .15s, background .15s; }
+.tgwrap:hover > .tg-new, .tg-new:focus-visible{ opacity:1; }
+.tg-new:hover{ background:color-mix(in srgb, var(--gc) 24%, transparent); color:var(--text); }
+.tg-new:focus-visible{ outline:2px solid var(--gc); outline-offset:1px; }
+#side .tgwrap > .tg-new{ position:absolute; top:5px; inset-inline-end:28px; z-index:1; }
+body.side-rail #side .tg-new{ display:none; }
+
+/* small box from the group +: first message of a new background session */
+.nsbox{ position:fixed; z-index:300; width:320px; padding:10px; border-radius:10px; background:var(--surface,#161b22); border:1px solid var(--line); box-shadow:0 10px 30px rgba(0,0,0,.35); display:flex; flex-direction:column; gap:8px; }
+.nsbox .ns-t{ font-size:13px; font-weight:600; color:var(--text); }
+.nsbox textarea{ width:100%; box-sizing:border-box; resize:vertical; min-height:60px; padding:8px; border-radius:8px; border:1px solid var(--line); background:var(--bg,#0d1117); color:var(--text); font:inherit; font-size:13.5px; }
+.nsbox textarea:focus{ outline:2px solid var(--claude,#d97757); outline-offset:0; }
+.nsbox .ns-f{ display:flex; align-items:center; gap:8px; }
+.nsbox .ns-h{ flex:1; font-size:11.5px; color:var(--muted); }
+.nsbox .ns-go{ padding:5px 14px; border:0; border-radius:7px; background:var(--claude,#d97757); color:#fff; font:inherit; font-size:13px; cursor:pointer; }
+.nsbox .ns-go:disabled{ opacity:.6; cursor:default; }

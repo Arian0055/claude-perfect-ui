@@ -69,7 +69,7 @@ func cleanLeakedInvokes(text string) string {
 }
 
 func marker(role, ts string, a attrs) string {
-	js := strings.ReplaceAll(a.json(), ">", `>`)
+	js := strings.ReplaceAll(a.json(), ">", `\u003e`)
 	return "<<<FAVIEW:" + role + "|" + ts + "|" + js + ">>>"
 }
 
@@ -235,7 +235,11 @@ func toolEvent(block map[string]any, ts string, extra attrs) string {
 			}
 		}
 		if len(inp) > 0 {
-			pretty := jsonText(inp, true)
+			var src any = inp
+			if o, ok := block[orderedInputKey]; ok { // same key order as the transcript (like Python)
+				src = o
+			}
+			pretty := jsonText(src, true)
 			if runeLen(pretty) > 2000 {
 				pretty = runeCut(pretty, 2000) + "\n…"
 			}

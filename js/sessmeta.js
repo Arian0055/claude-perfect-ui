@@ -193,6 +193,46 @@ const TabActions = (() => {
       return true;
     } catch (e){ toast(tr('Could not reload')); return false; }
   }
-  return { close, rename, toast, archive, askDelete, leave, launch, clone, compact, reload };
+  // new session in a project folder (the + next to a group): a small box asks for the first
+  // message, then the server runs it with `claude -p --session-id` — no terminal window at all
+  async function startNew(cwd, text){
+    try {
+      const r = await fetch('/prompt', { method:'POST', headers:{ 'Content-Type':'application/json', 'X-Viewer-Token':(await token()) || '' },
+        body: JSON.stringify({ new:1, cwd, text }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.sid){ if (j.error === 'bad token') tok = null; toast(tr('Could not start') + (j.error ? ': ' + j.error : '')); return false; }
+      toast(tr('New session started in the background'));
+      if (window.playSound) window.playSound('sent');
+      let n = 0; const go = () => { if ((sessions || []).some(s => s.sid === j.sid)){ if (typeof switchTo === 'function') switchTo(j.sid); } else if (++n < 60) setTimeout(go, 500); };
+      go(); return true;
+    } catch (e){ toast(tr('Could not start')); return false; }
+  }
+  function newIn(cwd, anchor){
+    document.querySelector('.nsbox')?.remove();
+    if (!cwd) return;
+    const box = document.createElement('div'); box.className = 'nsbox'; box.setAttribute('role', 'dialog');
+    const name = cwd.split('/').filter(Boolean).pop() || cwd;
+    box.innerHTML = '<div class="ns-t"></div><textarea dir="auto" rows="3"></textarea><div class="ns-f"><span class="ns-h"></span><button type="button" class="ns-go"></button></div>';
+    box.querySelector('.ns-t').textContent = tr('New session in') + ' ' + name;
+    box.querySelector('.ns-h').textContent = tr('Runs in the background — no terminal');
+    const ta = box.querySelector('textarea'), go = box.querySelector('.ns-go');
+    ta.placeholder = tr('First message…'); go.textContent = tr('Start');
+    const close = () => { box.remove(); document.removeEventListener('mousedown', out, true); };
+    const out = e => { if (!box.contains(e.target)) close(); };
+    const send = async () => { const t = ta.value.trim(); if (!t || go.disabled) return; go.disabled = true; go.textContent = tr('Starting…'); if (await startNew(cwd, t)) close(); else { go.disabled = false; go.textContent = tr('Start'); } };
+    go.onclick = send;
+    ta.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Escape'){ e.preventDefault(); close(); }
+      else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); send(); }
+    });
+    document.body.appendChild(box);
+    const r = anchor ? anchor.getBoundingClientRect() : { left: innerWidth / 2 - 160, bottom: 120 };
+    box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + 'px';
+    box.style.top = Math.min(r.bottom + 6, innerHeight - box.offsetHeight - 8) + 'px';
+    setTimeout(() => document.addEventListener('mousedown', out, true), 0);
+    ta.focus();
+  }
+  return { close, rename, toast, archive, askDelete, leave, launch, clone, compact, reload, newIn };
 })();
 window.TabActions = TabActions;

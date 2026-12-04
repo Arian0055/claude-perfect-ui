@@ -163,14 +163,17 @@ function ProjectsModal({ startCwd }){
 
   async function launch(s, cwdFor){
     if ((!proj && !cwdFor) || busy) return;
+    if (!s){ const cwd = cwdFor || proj.cwd; close(); if (window.TabActions) setTimeout(() => TabActions.newIn(cwd), 0); return; }   // new: background, no terminal
     setBusy(s ? s.sid : 'new'); setMsg(null);
     try {
       const r = await fetch('/launch', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Viewer-Token': (await getToken()) || '' },
-        body: JSON.stringify({ cwd: cwdFor || proj.cwd, sid: s ? s.sid : '' }) });
+        body: JSON.stringify({ cwd: cwdFor || proj.cwd, sid: s.sid, bg: true }) });   // bg: no terminal; the viewer shows it
       const j = await r.json().catch(() => ({}));
       if (r.ok && j.ok){
-        setMsg({ ok: true, text: j.how === 'focused' ? 'Switched to its iTerm2 tab.' : j.how === 'resumed' ? 'Resumed in a new iTerm2 tab.' : 'New session started in a new iTerm2 tab.' });
-        if (j.how !== 'focused' && window.playSound) window.playSound('sent');
+        setMsg({ ok: true, text: j.how === 'open' ? 'Already open — showing it here.' : 'Resumed in the background.' });
+        if (j.how !== 'open' && window.playSound) window.playSound('sent');
+        // show the resumed session here as soon as the watcher lists it
+        if (s && s.sid){ let n = 0; const go = () => { if (sessions.some(x => x.sid === s.sid)) switchTo(s.sid); else if (++n < 30) setTimeout(go, 500); }; go(); }
         setTimeout(close, 900);
       } else { if (j.error === 'bad token') token = null; setMsg({ text: LAUNCH_ERR[j.error] || ('Could not open: ' + (j.error || r.status)) }); }
     } catch (e) { setMsg({ text: 'Could not reach the viewer server.' }); }

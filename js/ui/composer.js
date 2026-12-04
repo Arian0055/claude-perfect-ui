@@ -1,5 +1,5 @@
 // claude-perfect-ui · prompt box (Preact). Text, / commands + skills, images, ↑ history,
-// model + effort switch. server.py types everything into the session's iTerm2 terminal.
+// model + effort switch. the server types everything into the session's iTerm2 terminal.
 import { html, useStore, useState, useEffect, useRef, useLayoutEffect, t, Icon } from './lib.js';
 
 const I = {
@@ -242,7 +242,7 @@ export function Composer(){
     if (data.st !== 'loading'){ setSlow(false); return; }
     const id = setTimeout(() => setSlow(true), 2000); return () => clearTimeout(id);
   }, [data.st, current]);
-  // waiting prompts: poll while any are queued (the server sends them one by one)
+  // waiting prompts: poll while any are queued (the server sends them together as one turn)
   const loadQueue = async sid => { try { const j = await (await fetch('/queue?sid=' + encodeURIComponent(sid))).json(); if (sid === current) setQueue(j.items || []); } catch (e) {} };
   useEffect(() => { setQueue([]); if (current) loadQueue(current); }, [current]);
   useEffect(() => {
@@ -356,6 +356,22 @@ export function Composer(){
       status(j.ok ? 'Stopped' : 'Nothing to stop', j.ok ? 'ok' : 'warn'); return !!j.ok;
     } catch (e) { status('Could not reach the viewer server.', 'err'); return false; }
   }
+  // Esc anywhere on the page (not only in the prompt box) stops Claude, like the terminal
+  const stopRef = useRef(null); stopRef.current = { stopTurn, working: !!(sessions.find(s => s.sid === current) || {}).busy };
+  useEffect(() => {
+    const onEsc = e => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      const a = document.activeElement;
+      if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable)) return;   // the box has its own Esc
+      const open = [...document.querySelectorAll('.tmenu, [role="dialog"], [role="menu"], dialog[open], .lmodal.show, .cmp-menu, .cmp-pop')]
+        .some(el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+      if (open) return;   // a visible menu or window: Esc closes that first
+      if (!stopRef.current.working) return;
+      e.preventDefault(); stopRef.current.stopTurn();
+    };
+    addEventListener('keydown', onEsc);
+    return () => removeEventListener('keydown', onEsc);
+  }, []);
   // ⌘Enter while Claude works: stop the current answer, then send this one
   async function sendNow(){
     if (!text.trim() && !imgs.length) return;
@@ -465,7 +481,7 @@ export function Composer(){
         ${pend.st === 'err' && html`<button class="cp-x" aria-label=${t('Close')} onClick=${() => setPend(null)}><${Icon} d=${I.x} size=${12} sw=${2.6}/></button>`}
       </div>`}
       ${queue.length > 0 && html`<div class="cmp-queue" role="list" aria-label=${t('Queued messages')}>
-        <div class="cq-h">${t('Queued')} · ${queue.length}<span>${t('sent one by one when Claude finishes')}</span></div>
+        <div class="cq-h">${t('Queued')} · ${queue.length}<span>${t('sent together when Claude finishes')}</span></div>
         ${queue.map((q, i) => html`<div class="cq-i" role="listitem">
           <span class="cq-n">${i + 1}</span><bdi class="cq-t" dir="auto">${q.text || (q.images ? t('Image') : '')}</bdi>
           ${q.images > 0 && html`<span class="cq-img"><${Icon} d=${I.clip} size=${12}/>${q.images}</span>`}

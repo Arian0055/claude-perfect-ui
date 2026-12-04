@@ -1,0 +1,54 @@
+{
+ "detail": "",
+ "hasSubmit": true,
+ "hint": "Enter to select · ↑/↓ to navigate · Esc to cancel",
+ "kind": "ask",
+ "multi": false,
+ "notes": false,
+ "options": [
+  {
+   "desc": "A fixed sidebar on the left",
+   "kind": "allow",
+   "label": "Sidebar",
+   "n": 1,
+   "sel": true
+  },
+  {
+   "desc": "Navigation at the top",
+   "kind": "allow",
+   "label": "Top bar",
+   "n": 2,
+   "sel": false
+  },
+  {
+   "desc": "",
+   "kind": "input",
+   "label": "Type something.",
+   "n": 3,
+   "sel": false
+  },
+  {
+   "desc": "",
+   "kind": "chat",
+   "label": "Chat about this",
+   "n": 4,
+   "sel": false
+  }
+ ],
+ "pending": true,
+ "question": "Which layout do you want for the page?",
+ "review": false,
+ "sig": "11ec09d326948b98",
+ "steps": [
+  {
+   "done": false,
+   "label": "Layout"
+  },
+  {
+   "done": false,
+   "label": "Color"
+  }
+ ],
+ "tabs": "←  ☐ Layout  ☐ Color  ✔ Submit  →",
+ "tool": ""
+}

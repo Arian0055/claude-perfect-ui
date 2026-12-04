@@ -1,0 +1,10 @@
+{
+ "detail": "Some other dialog\nPick a theme\nEnter to confirm · Esc to exit",
+ "hint": "",
+ "kind": "blocked",
+ "options": [],
+ "pending": true,
+ "question": "",
+ "sig": "12ed1033367edc31",
+ "tool": ""
+}

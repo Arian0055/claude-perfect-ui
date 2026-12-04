@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"fmt"
@@ -46,7 +45,9 @@ func readNew(path string, off int64) ([]map[string]any, int64, error) {
 		if len(line) == 0 {
 			continue
 		}
-		if ev, ok := decodeJSON(bytes.ToValidUTF8(line, []byte("�"))); ok {
+		line = bytes.ToValidUTF8(line, []byte("�"))
+		if ev, ok := decodeJSON(line); ok {
+			keepInputOrder(ev, line)
 			evs = append(evs, ev)
 		}
 	}
@@ -58,14 +59,14 @@ func readNew(path string, off int64) ([]map[string]any, int64, error) {
 // content block, so tokens are counted per message id, not per line.
 
 type sessStats struct {
-	off                int64
-	out, resp          map[string]int64
-	tok, last, ctx     int64
-	tools              int64
-	title, cwd, phase  string
-	model              string
-	busy               int
-	since              int64
+	off               int64
+	out, resp         map[string]int64
+	tok, last, ctx    int64
+	tools             int64
+	title, cwd, phase string
+	model             string
+	busy              int
+	since             int64
 }
 
 var (
@@ -685,6 +686,7 @@ func watchOnce(lastPrune *float64) {
 	changedSid, changedMt := "", int64(0)
 	var rows []string
 	live, open := liveTranscripts()
+	live = newestPerSession(live)
 	if now()-*lastPrune >= 3600 {
 		*lastPrune = now()
 		liveSids := map[string]bool{}
@@ -724,7 +726,7 @@ func watchOnce(lastPrune *float64) {
 		// running agents, title, cwd, busy, phase, busy since, model, open
 		rows = append(rows, strings.Join([]string{sid, clean(projectLabel(tp, st)), strconv.FormatInt(mt, 10),
 			strconv.FormatInt(st.tok, 10), strconv.FormatInt(st.last, 10), strconv.FormatInt(st.ctx, 10),
-			strconv.Itoa(nag), strconv.Itoa(nrun), clean(st.title), clean(st.cwd),
+			strconv.Itoa(nag), strconv.Itoa(nrun), clean(st.title), clean(realCwd(st.cwd)),
 			busy, phase, strconv.FormatInt(st.since, 10), clean(st.model), openFlag}, "\t"))
 	}
 	text := strings.Join(rows, "\n")
@@ -738,5 +740,44 @@ func watchOnce(lastPrune *float64) {
 	}
 }
 
-// keep bufio imported for platforms that use it in helpers
-var _ = bufio.NewReader
+// newestPerSession keeps one transcript per session id. A renamed project folder leaves the
+// same <sid>.jsonl in two folders; reading both would mix their offsets and state.
+func newestPerSession(paths []string) []string {
+	best := map[string]string{}
+	bt := map[string]float64{}
+	var order []string
+	for _, p := range paths {
+		sid := strings.ToLower(strings.TrimSuffix(filepath.Base(p), ".jsonl"))
+		t, _ := mtime(p)
+		if _, ok := best[sid]; !ok {
+			order = append(order, sid)
+		} else if t <= bt[sid] {
+			continue
+		}
+		best[sid], bt[sid] = p, t
+	}
+	out := make([]string, 0, len(order))
+	for _, sid := range order {
+		out = append(out, best[sid])
+	}
+	return out
+}
+
+// realCwd: the folder with symlinks resolved, so a session started through a symlinked
+// path and one started in the real folder land in the same project group.
+var realCwdCache sync.Map
+
+func realCwd(p string) string {
+	if p == "" {
+		return p
+	}
+	if v, ok := realCwdCache.Load(p); ok {
+		return v.(string)
+	}
+	r := p
+	if rp, err := filepath.EvalSymlinks(p); err == nil && rp != "" {
+		r = rp
+	}
+	realCwdCache.Store(p, r)
+	return r
+}
