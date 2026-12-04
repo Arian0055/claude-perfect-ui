@@ -57,7 +57,7 @@ const FaTr = (() => {
     btn.type = 'button'; btn.className = 'fa-btn'; btn.setAttribute('aria-pressed', 'false');
     btn.onclick = () => { const on = !isOn(item); choice.set(item._fa.src, on); apply(item, on); };
     item._fa = { src: md._src, md, btn, out: null, busy: false };
-    item.prepend(btn); paintBtn(item);
+    item.prepend(btn); item.classList.add('has-fa'); paintBtn(item);
     seen.observe(item);
     if (choice.get(md._src) || (autoFa && choice.get(md._src) !== false && done.has(md._src))) apply(item, true);   // instant from cache
   }
