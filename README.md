@@ -48,12 +48,12 @@ The **watcher** is the main engine. The **hook** is an optional backup trigger.
 
 | File | Job |
 |---|---|
-| `index.html` | The viewer. Polls the session files and renders them RTL. |
-| `watcher.py` | Daemon. Scans transcripts, appends new turns to each session `.md`, keeps the session index. |
-| `extract.py` | Hook script. Reads hook JSON on stdin and updates that one session. |
-| `extract.sh` | Old bash version of the hook. Not used. |
-| `config.json` | Settings (see below). |
-| `system/` | Example launchd plists, hook config, and shell aliases. |
+| 🖥️ `index.html` | The viewer. Polls the session files and renders them RTL. |
+| 👀 `watcher.py` | Daemon. Scans transcripts, appends new turns to each session `.md`, keeps the session index. |
+| 🪝 `extract.py` | Hook script. Reads hook JSON on stdin and updates that one session. |
+| 🗑️ `extract.sh` | Old bash version of the hook. Not used. |
+| 🔧 `config.json` | Settings (see below). |
+| 🧩 `system/` | Example launchd plists, hook config, and shell aliases. |
 
 ## 🚀 Install (macOS)
 
@@ -94,9 +94,9 @@ open http://127.0.0.1:8787
 
 | Alias | Does |
 |---|---|
-| `rtl` | Opens the viewer |
-| `rtl-log` | Tails `watcher.log` |
-| `rtl-restart` | Restarts the watcher service |
+| 🌐 `rtl` | Opens the viewer |
+| 📜 `rtl-log` | Tails `watcher.log` |
+| 🔄 `rtl-restart` | Restarts the watcher service |
 
 ### 🐧 Without launchd (Linux / quick try)
 
@@ -112,13 +112,13 @@ python3 -m http.server 8787 --bind 127.0.0.1
 
 | Key | Default | Meaning |
 |---|---|---|
-| `max_lines` | 10000 | Max lines kept live per session. Older lines move to `archive/`. |
-| `auto_navigate` | true | Jump to the active session. |
-| `auto_scroll` | true | Scroll to the newest text. |
-| `refresh_ms` | 800 | How often the page polls (ms). |
-| `collapse_code` | true | Fold code blocks. |
-| `page_size` | 10 | Turns per page. |
-| `live_window_sec` | 1200 | A session counts as live for 20 minutes after its last write. |
+| 📏 `max_lines` | 10000 | Max lines kept live per session. Older lines move to `archive/`. |
+| 🧭 `auto_navigate` | true | Jump to the active session. |
+| ⬇️ `auto_scroll` | true | Scroll to the newest text. |
+| ⏱️ `refresh_ms` | 800 | How often the page polls (ms). |
+| 📂 `collapse_code` | true | Fold code blocks. |
+| 📄 `page_size` | 10 | Turns per page. |
+| 🟢 `live_window_sec` | 1200 | A session counts as live for 20 minutes after its last write. |
 
 ## 💾 Runtime data
 
@@ -126,20 +126,20 @@ Stored in `~/.claude/claude-rtl-viewer/`, never in git:
 
 | Path | What |
 |---|---|
-| `sessions/` | One `<session-id>.md` per session, plus `index.tsv` (list) and `active.txt` (current). |
-| `archive/` | Lines pushed out after `max_lines`. |
-| `offsets/` | How far each transcript was already read. |
-| `server.log`, `watcher.log` | Service logs. |
+| 💬 `sessions/` | One `<session-id>.md` per session, plus `index.tsv` (list) and `active.txt` (current). |
+| 🗄️ `archive/` | Lines pushed out after `max_lines`. |
+| 📍 `offsets/` | How far each transcript was already read. |
+| 📝 `server.log`, `watcher.log` | Service logs. |
 
 ## ⚠️ Known issues
 
-- `server.log` has no rotation and grows forever.
-- Old session files in `sessions/` and `offsets/` are never cleaned up.
-- The plists and hook use hard-coded user paths.
+- 📈 `server.log` has no rotation and grows forever.
+- 🧹 Old session files in `sessions/` and `offsets/` are never cleaned up.
+- 📌 The plists and hook use hard-coded user paths.
 
 ## 🔒 Privacy
 
-Everything stays on your machine. The server binds to `127.0.0.1` only. Your transcripts can hold secrets, so do not expose port 8787 to a network.
+🏠 Everything stays on your machine. The server binds to `127.0.0.1` only. 🔑 Your transcripts can hold secrets, so do not expose port 8787 to a network.
 
 ## 🙏 Credits
 
