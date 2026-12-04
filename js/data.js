@@ -29,8 +29,8 @@ async function loadAgents(){
   (loadAgents.last ||= {})[current] = txt;
   if (changed) setTimeout(()=>{ if (cache[view]) renderWindow(view); }, 0);   // Open buttons / status dots
   agents[current]=txt.trim().split('\n').filter(Boolean).map(l=>{
-    const [aid,desc,type,model,mtime,fin,tok,tools,tid]=l.split('\t');
-    return { aid, desc, type, model, mtime:+mtime, fin:fin==='1', tok:+tok||0, tools:+tools||0, tid, running:fin!=='1' && now-(+mtime)<60 };
+    const [aid,desc,type,model,mtime,fin,tok,tools,tid,phase,since]=l.split('\t');
+    return { aid, desc, type, model, mtime:+mtime, fin:fin==='1', tok:+tok||0, tools:+tools||0, tid, running:fin!=='1' && now-(+mtime)<60, phase:phase||'', since:+since||0 };
   });
 }
 async function loadCurrent(){

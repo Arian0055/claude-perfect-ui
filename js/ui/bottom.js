@@ -27,8 +27,11 @@ export function Working(){
   useStore(['sessions', 'current', 'view', 'lang']);
   const [, tick] = useState(0);
   useEffect(() => { const i = setInterval(() => tick(n => n + 1), 1000); return () => clearInterval(i); }, []);
-  const s = sessions.find(x => x.sid === current);
-  if (!(s && s.busy && view === current && cache[view] && cache[view].raw !== null)) return null;
+  // main conversation: the session's own state; a subagent: that agent's row (running = still writing its file)
+  const aid = view && view.startsWith(current + '.agent-') ? view.slice(current.length + 7) : '';
+  const a = aid && (agents[current] || []).find(r => r.aid === aid);
+  const s = aid ? (a && a.running ? { busy: true, phase: a.phase, since: a.since } : null) : sessions.find(x => x.sid === current);
+  if (!(s && s.busy && (aid || view === current) && cache[view] && cache[view].raw !== null)) return null;
   const ph = s.phase || 'thinking', tool = ph.startsWith('tool:') ? ph.slice(5) : '';
   return html`<div class="working" dir=${lang === 'en' ? 'ltr' : 'rtl'} aria-live="polite">
     <span class="wk-orb" aria-hidden="true"><i></i><i></i><i></i></span>

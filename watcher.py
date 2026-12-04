@@ -450,7 +450,9 @@ def sync_agents(tp, sid, max_lines):
         newest = max(newest, mt)
         rows.append("\t".join([aid, _clean(meta.get("description")) or aid[:8], _clean(meta.get("agentType")),
                                _clean(meta.get("pickedEffortModel")), str(mt), str(fin),
-                               str(st.get("tok", 0)), str(st.get("tools", 0)), _clean(meta.get("toolUseId"))]))
+                               str(st.get("tok", 0)), str(st.get("tools", 0)), _clean(meta.get("toolUseId")),
+                               # what the agent is doing now (thinking / writing / tool:<name>) and since when
+                               _clean(st.get("phase")) if not fin else "", str(st.get("since", 0))]))
     text = "\n".join(rows) + ("\n" if rows else "")
     if rows and _agents_written.get(sid) != text:
         _write_atomic(os.path.join(DIR, f"{sid}.agents.tsv"), text)
