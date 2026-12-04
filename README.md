@@ -43,6 +43,11 @@ Terminals are built for left-to-right text. When Claude answers in Persian or Ar
 
 **claude-rtl fixes this without changing how you use Claude Code.** Keep working in the terminal. Read in the browser.
 
+<p align="center">
+  <img src="assets/screenshot.png" alt="claude-rtl viewer showing a Persian Claude Code session: right-to-left text, left-to-right code, tool calls as diffs and commands" title="claude-rtl viewer" width="90%">
+  <br><sub>📸 A demo session in the viewer: Persian reads right-to-left, code stays left-to-right.</sub>
+</p>
+
 ---
 
 ## ✨ Features
