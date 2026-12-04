@@ -553,7 +553,12 @@ func recentTranscripts(window float64) []string {
 	return out
 }
 
-// liveTranscripts: sessions open in a terminal (any idle time) + recently closed ones.
+// readWindow: how long after its last change a closed session is still re-read each pass.
+// It only limits the work per pass: the session keeps its row in the list after that.
+const readWindow = 7200.0
+
+// liveTranscripts: sessions to re-read this pass (open in a terminal, or changed recently),
+// plus the set of ones open in a terminal now.
 func liveTranscripts() ([]string, map[string]bool) {
 	open := liveSessionIDs()
 	for k := range registeredSessionIDs() {
@@ -565,8 +570,7 @@ func liveTranscripts() ([]string, map[string]bool) {
 			paths[tp] = true
 		}
 	}
-	keep := cfgFloat("closed_keep_sec", cfgFloat("live_window_sec", 7200))
-	for _, tp := range recentTranscripts(keep) {
+	for _, tp := range recentTranscripts(readWindow) {
 		paths[tp] = true
 	}
 	// one transcript per session id (a renamed project folder can hold a copy): newest wins
@@ -593,74 +597,13 @@ func liveTranscripts() ([]string, map[string]bool) {
 	return out, open
 }
 
-// ---------- auto-delete: viewer files of sessions untouched for keep_days ----------
-
-var uuidNameRx = regexp.MustCompile(`(?i)^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.`)
-
-func pruneOld(keepDays float64, liveSids map[string]bool) int {
-	if keepDays <= 0 {
-		return 0
-	}
-	cutoff := now() - keepDays*86400
-	groups := map[string][]string{}
-	for _, d := range []string{SessDir, OffDir, ArcDir} {
-		ents, err := os.ReadDir(d)
-		if err != nil {
-			continue
-		}
-		for _, e := range ents {
-			if m := uuidNameRx.FindStringSubmatch(e.Name()); m != nil {
-				sid := strings.ToLower(m[1])
-				groups[sid] = append(groups[sid], filepath.Join(d, e.Name()))
-			}
-		}
-	}
-	removed := 0
-	for sid, paths := range groups {
-		if liveSids[sid] {
-			continue
-		}
-		newestMt, ok := 0.0, true
-		for _, p := range paths {
-			mt, good := mtime(p)
-			if !good {
-				ok = false
-				break
-			}
-			if mt > newestMt {
-				newestMt = mt
-			}
-		}
-		if !ok || newestMt >= cutoff {
-			continue
-		}
-		for _, p := range paths {
-			if os.Remove(p) == nil {
-				removed++
-			}
-		}
-		agentsMu.Lock()
-		delete(agentsWritten, sid)
-		agentsMu.Unlock()
-		statsMu.Lock()
-		for k := range allStats {
-			if k == sid || strings.HasPrefix(k, sid+".") {
-				delete(allStats, k)
-			}
-		}
-		statsMu.Unlock()
-	}
-	return removed
-}
-
 // Watch runs forever: one pass every watch_ms (default 500 ms).
 func Watch(stop <-chan struct{}) {
 	for _, d := range []string{SessDir, ArcDir, OffDir, MediaDir} {
 		os.MkdirAll(d, 0o755)
 	}
-	lastPrune := 0.0
 	for {
-		watchOnce(&lastPrune)
+		watchOnce()
 		wait := time.Duration(cfgFloat("watch_ms", 500)) * time.Millisecond
 		if wait < 100*time.Millisecond {
 			wait = 100 * time.Millisecond
@@ -673,7 +616,7 @@ func Watch(stop <-chan struct{}) {
 	}
 }
 
-func watchOnce(lastPrune *float64) {
+func watchOnce() {
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("watcher: %v", r)
@@ -687,14 +630,6 @@ func watchOnce(lastPrune *float64) {
 	var rows []string
 	live, open := liveTranscripts()
 	live = newestPerSession(live)
-	if now()-*lastPrune >= 3600 {
-		*lastPrune = now()
-		liveSids := map[string]bool{}
-		for _, p := range live {
-			liveSids[strings.ToLower(strings.TrimSuffix(filepath.Base(p), ".jsonl"))] = true
-		}
-		pruneOld(cfgFloat("keep_days", 30), liveSids)
-	}
 	for _, tp := range live {
 		sid := strings.TrimSuffix(filepath.Base(tp), ".jsonl")
 		changed, err := process(tp, sid, maxLines)
@@ -724,11 +659,9 @@ func watchOnce(lastPrune *float64) {
 		}
 		// sid, label, mtime, total out tokens, last response tokens, context size, agents,
 		// running agents, title, cwd, busy, phase, busy since, model, open
-		rows = append(rows, strings.Join([]string{sid, clean(projectLabel(tp, st)), strconv.FormatInt(mt, 10),
-			strconv.FormatInt(st.tok, 10), strconv.FormatInt(st.last, 10), strconv.FormatInt(st.ctx, 10),
-			strconv.Itoa(nag), strconv.Itoa(nrun), clean(st.title), clean(realCwd(st.cwd)),
-			busy, phase, strconv.FormatInt(st.since, 10), clean(st.model), openFlag}, "\t"))
+		rows = append(rows, indexRowFor(tp, sid, st, nag, nrun, mt, busy, phase, openFlag))
 	}
+	rows = keepRows(rows)
 	text := strings.Join(rows, "\n")
 	if len(rows) > 0 {
 		text += "\n"
@@ -738,6 +671,122 @@ func watchOnce(lastPrune *float64) {
 	if changedSid != "" {
 		writeAtomic(filepath.Join(SessDir, "active.txt"), changedSid+"\n")
 	}
+}
+
+// indexRowFor: one index.tsv row.
+func indexRowFor(tp, sid string, st *sessStats, nag, nrun int, mt int64, busy, phase, openFlag string) string {
+	return strings.Join([]string{sid, clean(projectLabel(tp, st)), strconv.FormatInt(mt, 10),
+		strconv.FormatInt(st.tok, 10), strconv.FormatInt(st.last, 10), strconv.FormatInt(st.ctx, 10),
+		strconv.Itoa(nag), strconv.Itoa(nrun), clean(st.title), clean(realCwd(st.cwd)),
+		busy, phase, strconv.FormatInt(st.since, 10), clean(st.model), openFlag}, "\t")
+}
+
+// ---------- the session list keeps every session (no time limit) ----------
+// Only recent sessions are re-read each pass (readWindow). Every other session keeps the last row
+// we built for it, shown as closed, until you delete it. Saved sessions that are not in the list
+// yet (older ones) are added a few per pass, so the first start never reads everything at once.
+
+var (
+	rowCache  map[string]string // sid -> last index row
+	seedQueue []string          // saved sessions still to add to the list
+)
+
+const seedPerPass = 3
+
+var sidMdRx = regexp.MustCompile(`(?i)^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.md$`)
+
+func keepRows(live []string) []string {
+	if rowCache == nil {
+		rowCache = map[string]string{}
+		if b, err := os.ReadFile(filepath.Join(SessDir, "index.tsv")); err == nil {
+			for _, ln := range strings.Split(string(b), "\n") {
+				if sid, _, ok := strings.Cut(ln, "\t"); ok && sid != "" {
+					rowCache[sid] = ln
+				}
+			}
+		}
+		if ents, err := os.ReadDir(SessDir); err == nil {
+			for _, e := range ents {
+				if m := sidMdRx.FindStringSubmatch(e.Name()); m != nil {
+					seedQueue = append(seedQueue, m[1])
+				}
+			}
+		}
+	}
+	liveSet := map[string]bool{}
+	for _, r := range live {
+		sid, _, _ := strings.Cut(r, "\t")
+		rowCache[sid], liveSet[sid] = r, true
+	}
+	for n := 0; n < seedPerPass && len(seedQueue) > 0; {
+		sid := seedQueue[0]
+		seedQueue = seedQueue[1:]
+		if _, have := rowCache[sid]; have {
+			continue
+		}
+		if r := seedRow(sid); r != "" {
+			rowCache[sid] = r
+		}
+		n++
+	}
+	// sessions not re-read this pass: free their stats (rebuilt if they come back)
+	statsMu.Lock()
+	for k := range allStats {
+		if base, _, _ := strings.Cut(k, "."); !liveSet[base] {
+			delete(allStats, k)
+		}
+	}
+	statsMu.Unlock()
+	var old []string
+	for sid, r := range rowCache {
+		if liveSet[sid] {
+			continue
+		}
+		if !isFile(filepath.Join(SessDir, sid+".md")) { // deleted
+			delete(rowCache, sid)
+			continue
+		}
+		old = append(old, closedRow(r))
+	}
+	sort.Slice(old, func(i, j int) bool { // stable order: newest first
+		a, b := strings.Split(old[i], "\t"), strings.Split(old[j], "\t")
+		if a[2] != b[2] {
+			return len(a[2]) > len(b[2]) || (len(a[2]) == len(b[2]) && a[2] > b[2])
+		}
+		return a[0] < b[0]
+	})
+	return append(live, old...)
+}
+
+// closedRow: a cached row shown as a closed, idle session.
+func closedRow(r string) string {
+	f := strings.Split(r, "\t")
+	for len(f) < 15 {
+		f = append(f, "")
+	}
+	f[7], f[10], f[11], f[12], f[14] = "0", "0", "", "0", "0"
+	return strings.Join(f, "\t")
+}
+
+// seedRow builds the row of a saved session that is not in the list yet ("" = no transcript).
+func seedRow(sid string) string {
+	tp := transcriptFor(sid)
+	if tp == "" {
+		return ""
+	}
+	mtf, ok := mtime(tp)
+	if !ok {
+		return ""
+	}
+	st := stats(tp, sid)
+	nag := 0
+	if b, err := os.ReadFile(filepath.Join(SessDir, sid+".agents.tsv")); err == nil {
+		nag = strings.Count(strings.TrimSpace(string(b)), "\n") + 1
+		if len(strings.TrimSpace(string(b))) == 0 {
+			nag = 0
+		}
+	}
+	return indexRowFor(tp, sid, st, nag, 0, int64(mtf), "0", "", "0")
 }
 
 // newestPerSession keeps one transcript per session id. A renamed project folder leaves the

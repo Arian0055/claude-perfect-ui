@@ -3,7 +3,5 @@
   "auto_scroll": true,
   "refresh_ms": 800,
   "collapse_code": true,
-  "page_size": 10,
-  "closed_keep_sec": 7200,
-  "keep_days": 30
+  "page_size": 10
 }

@@ -266,3 +266,34 @@ func openIn(cwd, app, sid string) (int, map[string]any) {
 	}
 	return 200, map[string]any{"ok": true}
 }
+
+// pickFolder shows the macOS "Choose a folder" dialog (for Add session). The answer is the
+// folder's POSIX path; Cancel gives {"cancel": true}. Other systems type the path instead.
+const pickFolderScript = `on run
+  tell application "System Events"
+    activate
+    set f to choose folder with prompt "Choose the folder for the new Claude session"
+  end tell
+  return POSIX path of f
+end run`
+
+func pickFolder() (int, map[string]any) {
+	if !IsMac {
+		return 501, map[string]any{"error": "unsupported"}
+	}
+	out, er, err := osascript(pickFolderScript, 10*time.Minute)
+	if err != nil {
+		if strings.Contains(er, "-128") { // user pressed Cancel
+			return 200, map[string]any{"cancel": true}
+		}
+		return 500, map[string]any{"error": runeCut(er, 160)}
+	}
+	path := strings.TrimRight(out, "/")
+	if path == "" {
+		path = "/"
+	}
+	if !isDir(path) {
+		return 400, map[string]any{"error": "not a folder"}
+	}
+	return 200, map[string]any{"ok": true, "path": path}
+}

@@ -347,6 +347,18 @@ export function Composer(){
     requestAnimationFrame(() => { if (el){ el.focus(); el.setSelectionRange(pos, pos); } });
   };
 
+  // Reply on a message: add its text as a quote ("> …") at the end of the draft, caret after it
+  useEffect(() => {
+    const on = e => {
+      const q = e.detail && e.detail.text; const el = ta.current; if (!q || !el) return;
+      const cur = el.value, v = (cur.trim() ? cur.replace(/\s+$/, '') + '\n\n' : '') + q, pos = v.length;
+      edit(v); setCaret(pos);
+      requestAnimationFrame(() => { el.focus(); el.setSelectionRange(pos, pos); el.scrollTop = el.scrollHeight; });
+    };
+    document.addEventListener('cmp-insert', on);
+    return () => document.removeEventListener('cmp-insert', on);
+  }, []);
+
   // stop the answer Claude is writing (like Esc in the terminal)
   async function stopTurn(){
     if (!current) return false;

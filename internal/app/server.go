@@ -156,7 +156,7 @@ func (s *server) get(w http.ResponseWriter, r *http.Request) {
 }
 
 var postPaths = map[string]bool{"/prompt": true, "/launch": true, "/answer": true, "/delete-session": true,
-	"/open": true, "/clone": true, "/reload": true}
+	"/open": true, "/clone": true, "/reload": true, "/pick-folder": true}
 
 func (s *server) post(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
@@ -188,6 +188,9 @@ func (s *server) post(w http.ResponseWriter, r *http.Request) {
 	}
 	sid := str(body["sid"])
 	switch p {
+	case "/pick-folder":
+		code, res := pickFolder()
+		writeJSON(w, code, res)
 	case "/reload":
 		code, res := reloadSession(sid)
 		writeJSON(w, code, res)

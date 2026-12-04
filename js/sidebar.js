@@ -161,10 +161,23 @@ const Sidebar = (() => {
     bar.querySelectorAll('.tgwrap').forEach(w => { const ts = [...w.querySelectorAll('.tab')];
       w.classList.toggle('sd-oldgrp', ts.length > 0 && ts.every(t => t.classList.contains('sd-old'))); });
     bar.classList.toggle('sd-show-old', showOld);
-    if (!old.length) return;
+    if (old.length) moreBtn(bar, old.length);
+    addBtn(bar);
+  }
+  // "+ New session": choose a folder, then type the first message (also shown when the list is empty)
+  function addBtn(bar){
+    if (!window.TabActions || !TabActions.addSession) return;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'sd-add';
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>' + esc(tr('New session')) + '</span>';
+    b.title = tr('Choose a folder and start a new session');
+    b.onclick = () => TabActions.addSession(b);
+    bar.appendChild(b);
+  }
+  function moreBtn(bar, n){
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'sd-more'; b.setAttribute('aria-expanded', String(showOld));
-    b.innerHTML = CHEV + '<span class="sd-more-t">' + esc(showOld ? tr('Show fewer') : tr('Older sessions')) + '</span><span class="tg-c">' + old.length + '</span>';
+    b.innerHTML = CHEV + '<span class="sd-more-t">' + esc(showOld ? tr('Show fewer') : tr('Older sessions')) + '</span><span class="tg-c">' + n + '</span>';
     b.title = showOld ? tr('Show fewer') : tr('Older sessions');
     b.onclick = () => { showOld = !showOld; bar._sig = null; buildTabs(); };
     bar.appendChild(b);

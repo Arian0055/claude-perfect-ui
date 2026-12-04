@@ -2,6 +2,8 @@
 // Plain script (no build). Files share globals and load in order from index.html.
 // ---------- icons + tool families ----------
 const P = {
+  copy:'<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  reply:'<path d="M9 17 4 12l5-5"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>',
   term:'<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>', pen:'<path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>',
   fplus:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 18v-6M9 15h6"/>',
   search:'<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>', bot:'<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M12 8V4M8 14h.01M16 14h.01"/>',
@@ -111,6 +113,39 @@ function respStats(items){
   if (t1-t0>5000) h+='<span class="stat">'+fmtDur(t1-t0)+'</span>';
   return h;
 }
+// ---------- message actions: Copy / Reply ----------
+// Both use the text you selected inside the message, or the whole message when nothing is selected.
+function selIn(el){
+  const s=window.getSelection && getSelection();
+  if (!s || s.isCollapsed || !s.rangeCount || !el.contains(s.getRangeAt(0).commonAncestorContainer)) return '';
+  return s.toString().trim();
+}
+function copyText(t){
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t).then(()=>true, ()=>false);
+  const ta=document.createElement('textarea'); ta.value=t; ta.style.cssText='position:fixed;opacity:0;top:0';
+  document.body.appendChild(ta); ta.select(); let ok=false; try { ok=document.execCommand('copy'); } catch (e) {} ta.remove();
+  return Promise.resolve(ok);
+}
+function quoteText(t){
+  t=String(t||'').trim(); if (t.length>600) t=t.slice(0,600).trimEnd()+' …';
+  return t.split('\n').map(l=>'> '+l).join('\n')+'\n\n';
+}
+function msgActs(div, getText){
+  const head=div.querySelector('.head'); if (!head) return;
+  const box=document.createElement('span'); box.className='macts';
+  const mk=(ic, label, fn)=>{
+    const b=document.createElement('button'); b.type='button'; b.className='mact'; b.title=tr(label); b.setAttribute('aria-label', tr(label));
+    b.innerHTML=svg(ic);
+    b.onmousedown=e=>e.preventDefault();          // keep the selection while clicking
+    b.onclick=e=>{ e.stopPropagation(); fn(b); }; return b;
+  };
+  box.append(
+    mk('copy', 'Copy', b=>{ copyText(selIn(div)||getText()).then(ok=>{ if (!ok) return; b.innerHTML=svg('check'); b.classList.add('done');
+      setTimeout(()=>{ b.innerHTML=svg('copy'); b.classList.remove('done'); }, 1200); }); }),
+    mk('reply', 'Reply', ()=>{ document.dispatchEvent(new CustomEvent('cmp-insert', { detail:{ text:quoteText(selIn(div)||getText()) } })); })
+  );
+  head.appendChild(box);
+}
 function renderResp(blk, isTailBlock){
   const div=document.createElement('div'); div.className='blk resp';
   div.innerHTML=headHtml('Claude','', 'spark', blk.items[0].ts, respStats(blk.items));
@@ -128,6 +163,7 @@ function renderResp(blk, isTailBlock){
     else run.forEach(r=>{ const n=toolRow(r); n.classList.add('item'); div.appendChild(n); });
     i=j;
   }
+  msgActs(div, ()=>items.filter(e=>e.role==='assistant').map(e=>e.body).join('\n\n'));
   return div;
 }
 function renderPrompt(blk){
@@ -151,6 +187,7 @@ function renderPrompt(blk){
     b.onclick=()=>{ const o=!openState.get(k); openState.set(k,o); div.classList.toggle('clamp',!o); b.textContent=o?'Show less':'Show more'; };
     div.appendChild(b);
   }
+  msgActs(div, ()=>own||e.body);
   return div;
 }
 // "API Error: …" from Claude Code -> short card: what happened + what to do; raw text folded
@@ -258,8 +295,32 @@ function renderBlock(blk, isTail){
 }
 
 // ---------- render window ----------
+// Rebuilding the list throws away a text selection. While you drag or hold a selection inside the
+// conversation, live updates wait (max HOLD_MS), then catch up as soon as the selection is gone.
+const HOLD_MS=20000;
+let selDown=false, held=null;
+function selHeld(){
+  if (selDown) return true;
+  const s=window.getSelection && getSelection();
+  if (!s || s.isCollapsed || !s.rangeCount) return false;
+  const n=s.getRangeAt(0).commonAncestorContainer;
+  return !!(n && turnsEl.contains(n));
+}
+function releaseHeld(){
+  if (!held || selHeld()) return;
+  const h=held; held=null; renderWindow(h.key, h.keepScroll, h.newCount);
+}
+document.addEventListener('mousedown', e=>{ if (e.button===0 && turnsEl.contains(e.target) && !e.target.closest('button,a,summary,input,textarea')) selDown=true; }, true);
+document.addEventListener('mouseup', ()=>{ selDown=false; setTimeout(releaseHeld, 0); }, true);
+document.addEventListener('selectionchange', ()=>{ if (held && !selDown) setTimeout(releaseHeld, 0); });
 function renderWindow(key, keepScroll, newCount){
   const c=cache[key]; if (!c) return;
+  // only live updates wait; switching sessions or your own actions ('bottom' / 'keep') render now
+  if (!keepScroll && key===view && selHeld()){
+    if (held && held.key===key && Date.now()-held.t<HOLD_MS){ held.newCount=(held.newCount||0)+(newCount||0); return; }
+    if (!held || held.key!==key){ held={ key, keepScroll, newCount:newCount||0, t:Date.now() }; return; }
+  }
+  held=null;
   const prevBottom = autoScroll && atBottom(), prevTop = scroller.scrollTop;
   if (turnsEl.querySelector('.sk-wrap')) fadeIn(turnsEl);
   turnsEl.innerHTML='';

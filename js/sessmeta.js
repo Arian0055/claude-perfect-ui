@@ -233,6 +233,20 @@ const TabActions = (() => {
     setTimeout(() => document.addEventListener('mousedown', out, true), 0);
     ta.focus();
   }
-  return { close, rename, toast, archive, askDelete, leave, launch, clone, compact, reload, newIn };
+  // Add session: choose a folder (macOS folder dialog; elsewhere type the path), then the same
+  // first-message box as the + next to a project
+  async function addSession(anchor){
+    let path = '';
+    try {
+      const r = await fetch('/pick-folder', { method:'POST', headers:{ 'Content-Type':'application/json', 'X-Viewer-Token':(await token()) || '' }, body:'{}' });
+      const d = await r.json().catch(() => ({}));
+      if (d.cancel) return;
+      if (d.path) path = d.path;
+      else if (r.status !== 501){ toast(tr('Could not open the folder picker')); return; }
+    } catch (e) {}
+    if (!path) path = (prompt(tr('Folder for the new session (full path):')) || '').trim();
+    if (path) newIn(path.replace(/\/+$/, '') || '/', anchor);
+  }
+  return { close, rename, toast, archive, askDelete, leave, launch, clone, compact, reload, newIn, addSession };
 })();
 window.TabActions = TabActions;

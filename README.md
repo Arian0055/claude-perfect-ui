@@ -319,9 +319,7 @@ Edit `config.json`. The page and watcher pick up changes on the next poll.
   "auto_scroll": true,
   "refresh_ms": 800,
   "collapse_code": true,
-  "page_size": 10,
-  "closed_keep_sec": 7200,
-  "keep_days": 30
+  "page_size": 10
 }
 ```
 
@@ -333,8 +331,8 @@ Edit `config.json`. The page and watcher pick up changes on the next poll.
 | ⏱️ `refresh_ms` | `800` | How often the page polls, in ms. |
 | 📂 `collapse_code` | `true` | Fold code blocks. |
 | 📄 `page_size` | `10` | Turns per page. |
-| 🟢 `closed_keep_sec` | `7200` | Sessions open in a terminal always have a tab, however long they sit idle. After you close one, its tab stays (dimmed) this long, then goes away. |
-| 🗓️ `keep_days` | `30` | Delete saved sessions not touched for this many days (checked once an hour; live sessions are never deleted). `0` = keep forever. |
+
+Every session keeps its tab, however old. Closed ones are dimmed and folded at the bottom. Use **Close tab** to hide one (it comes back when it has new activity), or **Delete** to move it to the Trash. Nothing is deleted for you.
 
 ---
 

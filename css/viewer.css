@@ -1515,3 +1515,19 @@ body.side-rail #side .tg-new{ display:none; }
 .nsbox .ns-h{ flex:1; font-size:11.5px; color:var(--muted); }
 .nsbox .ns-go{ padding:5px 14px; border:0; border-radius:7px; background:var(--claude,#d97757); color:#fff; font:inherit; font-size:13px; cursor:pointer; }
 .nsbox .ns-go:disabled{ opacity:.6; cursor:default; }
+
+/* message actions (Copy / Reply): end of the header row, quiet until you hover the message */
+.head .macts{ margin-left:auto; display:inline-flex; gap:2px; opacity:0; transition:opacity .12s; }
+.blk:hover .head .macts, .head .macts:focus-within{ opacity:1; }
+@media (hover:none){ .head .macts{ opacity:.7; } }
+.mact{ width:26px; height:24px; display:inline-grid; place-items:center; padding:0; border:0; border-radius:6px;
+  background:transparent; color:var(--dim); cursor:pointer; }
+.mact svg{ width:14px; height:14px; }
+.mact:hover{ background:var(--surface-2); color:inherit; }
+.mact.done{ color:var(--ok, #3fb950); }
+.mact:focus-visible{ outline:2px solid var(--claude); outline-offset:1px; }
+/* sidebar: "+ New session" row at the end of the list (choose a folder, then the first message) */
+#side .sd-add, #tabs .sd-add{ display:flex; align-items:center; gap:8px; width:100%; margin-top:6px; padding:8px 10px; border:1px dashed var(--line-2);
+  border-radius:8px; background:transparent; color:var(--muted); font:inherit; font-size:12.5px; cursor:pointer; }
+#side .sd-add:hover, #tabs .sd-add:hover{ color:var(--text); border-color:var(--muted); background:var(--surface-2); }
+#side .sd-add:focus-visible, #tabs .sd-add:focus-visible{ outline:2px solid var(--claude); outline-offset:1px; }
