@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-fa-view extract — append-only, incremental, Python.
+claude-perfect-ui extract — append-only, incremental, Python.
 
 The transcript JSONL only grows (append-only). We remember a BYTE offset per
 session and each run reads ONLY the new bytes past it, appending new turns to
@@ -11,7 +11,7 @@ Reads the hook JSON on stdin; zero model tokens.
 """
 import sys, os, json, time
 
-BASE = os.path.expanduser("~/.claude/claude-rtl-viewer")
+BASE = os.path.expanduser("~/.claude/claude-perfect-ui")
 DIR  = os.path.join(BASE, "sessions")
 ARC  = os.path.join(BASE, "archive")
 OFF  = os.path.join(BASE, "offsets")

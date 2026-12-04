@@ -1,5 +1,6 @@
 import Cocoa
 import WebKit
+import UserNotifications
 
 let APP_URL = "http://127.0.0.1:8787/"
 let APP_VERSION = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
@@ -33,7 +34,7 @@ class PopupWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate {
         super.init()
         webView.navigationDelegate = self
         window.isReleasedWhenClosed = false
-        window.title = "Claude View"
+        window.title = "Claude Perfect UI"
         window.contentView = webView
         window.minSize = NSSize(width: 400, height: 300)
         window.delegate = self
@@ -68,9 +69,79 @@ func openExternallyIfNeeded(_ url: URL?) -> Bool {
     return true
 }
 
+/// Settings → Theme in the page posts "system" | "light" | "dark" (index.html head script).
+/// The window chrome (title bar, toolbar, popups) follows: nil = follow macOS.
+class ThemeBridge: NSObject, WKScriptMessageHandler {
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let pref = message.body as? String else { return }
+        switch pref {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark":  NSApp.appearance = NSAppearance(named: .darkAqua)
+        default:      NSApp.appearance = nil
+        }
+    }
+}
+
+/// js/notify.js posts {type:"request"} or {type:"show", title, body, sid}.
+/// WKWebView has no web Notification API, so the app shows native macOS notifications.
+/// Clicking one brings the window forward and switches the viewer to that session.
+class NotifyBridge: NSObject, WKScriptMessageHandler, UNUserNotificationCenterDelegate {
+    weak var webView: WKWebView?
+
+    override init() {
+        super.init()
+        UNUserNotificationCenter.current().delegate = self
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let d = message.body as? [String: Any], let type = d["type"] as? String else { return }
+        let center = UNUserNotificationCenter.current()
+        switch type {
+        case "request":
+            center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        case "show":
+            center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+                guard granted else { return }
+                let c = UNMutableNotificationContent()
+                c.title = d["title"] as? String ?? "Claude"
+                c.body = d["body"] as? String ?? ""
+                c.sound = .default
+                if let sid = d["sid"] as? String, !sid.isEmpty {
+                    c.userInfo = ["sid": sid]
+                    c.threadIdentifier = sid
+                }
+                center.add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+            }
+        default:
+            break
+        }
+    }
+
+    // show the banner even while the app is in front
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let sid = response.notification.request.content.userInfo["sid"] as? String ?? ""
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+            self.webView?.window?.makeKeyAndOrderFront(nil)
+            // only a session id (uuid) ever reaches the page
+            if sid.range(of: "^[0-9a-fA-F-]{36}$", options: .regularExpression) != nil {
+                self.webView?.evaluateJavaScript("typeof switchTo==='function'&&switchTo('\(sid)')")
+            }
+        }
+        completionHandler()
+    }
+}
+
 class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate, NSToolbarDelegate {
     var window: NSWindow!
     var webView: WKWebView!
+    let notifyBridge = NotifyBridge()
     var isNarrow = false
     var wideWidth: CGFloat = 1200
     var popups: [PopupWindowController] = []   // strong refs; removed on close
@@ -80,9 +151,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         config.websiteDataStore = .default()
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
         // lets the viewer page show which app version it runs in
-        config.applicationNameForUserAgent = "ClaudeView/\(APP_VERSION)"
+        config.applicationNameForUserAgent = "ClaudePerfectUI/\(APP_VERSION) ClaudeView/\(APP_VERSION)"   // old marker kept for older page code
+        // page theme -> window appearance (see ThemeBridge)
+        config.userContentController.add(ThemeBridge(), name: "theme")
+        // page notifications -> native macOS notifications (see NotifyBridge)
+        config.userContentController.add(notifyBridge, name: "notify")
 
         webView = WKWebView(frame: .zero, configuration: config)
+        notifyBridge.webView = webView
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.autoresizingMask = [.width, .height]
@@ -102,7 +178,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
             backing: .buffered,
             defer: false
         )
-        window.title = "Claude View"
+        window.title = "Claude Perfect UI"
         window.contentView = webView
         window.minSize = NSSize(width: 400, height: 300)
         window.delegate = self
@@ -138,10 +214,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         mainMenu.addItem(appItem)
         let appMenu = NSMenu()
         appItem.submenu = appMenu
-        appMenu.addItem(withTitle: "About Claude View", action: #selector(showAbout), keyEquivalent: "")
+        appMenu.addItem(withTitle: "About Claude Perfect UI", action: #selector(showAbout), keyEquivalent: "")
         appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        appMenu.addItem(withTitle: "Quit Claude View", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit Claude Perfect UI", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         // Edit menu (Copy/Paste/Cut/Select All). nil target = sent to first responder (the web view).
         let editItem = NSMenuItem()

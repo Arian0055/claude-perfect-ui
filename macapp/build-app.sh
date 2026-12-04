@@ -2,8 +2,8 @@
 set -e
 cd "$(dirname "$0")"
 
-APP_NAME="Claude View"
-BUNDLE_ID="com.local.claudeview"
+APP_NAME="Claude Perfect UI"
+BUNDLE_ID="com.hamed.claude-perfect-ui"
 BUILD_DIR=".build/release"
 APP_DIR="$APP_NAME.app"
 VERSION="$(tr -d ' \n' < VERSION 2>/dev/null || echo 0.0.0)"
@@ -17,8 +17,8 @@ rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS"
 mkdir -p "$APP_DIR/Contents/Resources"
 
-cp "$BUILD_DIR/ClaudeView" "$APP_DIR/Contents/MacOS/ClaudeView"
-cp "AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
+cp "$BUILD_DIR/ClaudePerfectUI" "$APP_DIR/Contents/MacOS/ClaudePerfectUI"
+cp "Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
 
 cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -28,7 +28,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
     <key>CFBundleName</key><string>$APP_NAME</string>
     <key>CFBundleDisplayName</key><string>$APP_NAME</string>
     <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
-    <key>CFBundleExecutable</key><string>ClaudeView</string>
+    <key>CFBundleExecutable</key><string>ClaudePerfectUI</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>

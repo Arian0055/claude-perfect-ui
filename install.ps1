@@ -1,20 +1,20 @@
-# claude-rtl installer for Windows (PowerShell 5.1+).
+# claude-perfect-ui installer for Windows (PowerShell 5.1+).
 #
-#   irm https://raw.githubusercontent.com/hpakdaman/claude-rtl/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/install.ps1 | iex
 #   .\install.ps1                 (from a local clone: uses the clone, no network)
 #
 # With flags from the web:
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/hpakdaman/claude-rtl/main/install.ps1))) -Uninstall
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/install.ps1))) -Uninstall
 #
 # Re-run it to update. Flags:
 #   -Yes          no questions (there are none on Windows; kept for parity)
 #   -NoHook       don't add the Claude Code hook
 #   -NoAliases    don't add rtl / rtl-log / rtl-restart to your PowerShell profile
 #   -Uninstall    remove tasks, hook, profile functions and runtime files
-#   -Purge        with -Uninstall: also delete session data and ~\.claude-rtl
+#   -Purge        with -Uninstall: also delete session data and ~\.claude-perfect-ui
 #   -DryRun       write files but don't touch tasks/processes or open anything
 #
-# Code comes from GitHub only. Env: CLAUDE_RTL_DIR (default ~\.claude-rtl).
+# Code comes from GitHub only. Env: CLAUDE_RTL_DIR (default ~\.claude-perfect-ui).
 # This file is ASCII on purpose (Windows PowerShell 5.1 reads BOM-less files as ANSI).
 param(
     [switch]$Yes,
@@ -31,25 +31,30 @@ $script:RtlSelfDir = $PSScriptRoot
 function Invoke-ClaudeRtl {
     param($Opt)
 
-    $RepoUrl   = 'https://github.com/hpakdaman/claude-rtl'
+    $RepoUrl   = 'https://github.com/hpakdaman/claude-perfect-ui'
     $Url       = 'http://127.0.0.1:8787'
-    $CodeDir   = if ($env:CLAUDE_RTL_DIR) { $env:CLAUDE_RTL_DIR } else { Join-Path $HOME '.claude-rtl' }
+    $CodeDir   = if ($env:CLAUDE_RTL_DIR) { $env:CLAUDE_RTL_DIR } else { Join-Path $HOME '.claude-perfect-ui' }
     $ClaudeDir = Join-Path $HOME '.claude'
-    $Runtime   = Join-Path $ClaudeDir 'claude-rtl-viewer'
+    $Runtime   = Join-Path $ClaudeDir 'claude-perfect-ui'
     $Settings  = Join-Path $ClaudeDir 'settings.json'
-    $Linked    = @('index.html', 'watcher.py', 'server.py', 'extract.py', 'css', 'js')
+    $Linked    = @('index.html', 'watcher.py', 'server.py', 'extract.py', 'css', 'js', 'assets')
     $Services  = @('server', 'watcher')
-    $TaskPath  = '\claude-rtl\'
-    $StartupCmd = Join-Path ([Environment]::GetFolderPath('Startup')) 'claude-rtl.cmd'
-    $MarkBegin = '# >>> claude-rtl >>>'
-    $MarkEnd   = '# <<< claude-rtl <<<'
+    $TaskPath  = '\claude-perfect-ui\'
+    $StartupCmd = Join-Path ([Environment]::GetFolderPath('Startup')) 'claude-perfect-ui.cmd'
+    $MarkBegin = '# >>> claude-perfect-ui >>>'
+    $MarkEnd   = '# <<< claude-perfect-ui <<<'
+    # old names (the project was called claude-rtl): migrated on install
+    $OldRuntime  = Join-Path $ClaudeDir 'claude-rtl-viewer'
+    $OldCodeDir  = Join-Path $HOME '.claude-rtl'
+    $OldTaskPath = '\claude-rtl\'
+    $OldStartupCmd = Join-Path ([Environment]::GetFolderPath('Startup')) 'claude-rtl.cmd'
     $Dry       = [bool]$Opt.DryRun -or ($env:CLAUDE_RTL_DRY_RUN -eq '1')
 
     $C = [char]0x2714   # check mark
     function Ok($m)   { Write-Host "  $C " -ForegroundColor Green -NoNewline; Write-Host $m }
     function Info($m) { Write-Host '  - ' -ForegroundColor Cyan -NoNewline; Write-Host $m }
     function Warn($m) { Write-Host '  ! ' -ForegroundColor Yellow -NoNewline; Write-Host $m }
-    function Fail($m) { Write-Host '  x ' -ForegroundColor Red -NoNewline; Write-Host $m; throw 'claude-rtl: stopped' }
+    function Fail($m) { Write-Host '  x ' -ForegroundColor Red -NoNewline; Write-Host $m; throw 'claude-perfect-ui: stopped' }
 
     function Find-Python {
         $cands = @(@('py', '-3'), @('python'), @('python3'))
@@ -70,12 +75,12 @@ function Invoke-ClaudeRtl {
     function Get-RtlProcs {
         # pythonw/python processes running our watcher/server (never the hook)
         Get-CimInstance Win32_Process -Filter "Name LIKE 'python%'" -ErrorAction SilentlyContinue |
-            Where-Object { $_.CommandLine -and $_.CommandLine -like '*claude-rtl-viewer*' -and
+            Where-Object { $_.CommandLine -and ($_.CommandLine -like '*claude-perfect-ui*' -or $_.CommandLine -like '*claude-rtl-viewer*') -and
                 ($_.CommandLine -like '*launch.pyw*' -or $_.CommandLine -like '*watcher.py*' -or $_.CommandLine -like '*server.py*') }
     }
 
     function Stop-Rtl {
-        if ($Dry) { Info '[dry-run] stop running claude-rtl processes'; return }
+        if ($Dry) { Info '[dry-run] stop running claude-perfect-ui processes'; return }
         foreach ($s in $Services) {
             $t = Get-ScheduledTask -TaskPath $TaskPath -TaskName $s -ErrorAction SilentlyContinue
             if ($t) { Stop-ScheduledTask -TaskPath $TaskPath -TaskName $s -ErrorAction SilentlyContinue }
@@ -120,7 +125,7 @@ function Invoke-ClaudeRtl {
 
     # ---------------- uninstall ----------------
     if ($Opt.Uninstall) {
-        Write-Host ''; Write-Host 'Removing claude-rtl'
+        Write-Host ''; Write-Host 'Removing claude-perfect-ui'
         Stop-Rtl
         if (-not $Dry) {
             foreach ($s in $Services) {
@@ -150,7 +155,7 @@ function Invoke-ClaudeRtl {
         return
     }
 
-    Write-Host ''; Write-Host 'Installing claude-rtl'
+    Write-Host ''; Write-Host 'Installing claude-perfect-ui'
 
     # ---------------- 1. checks ----------------
     $py = Find-Python
@@ -162,8 +167,37 @@ function Invoke-ClaudeRtl {
     if (-not (Test-Path -LiteralPath $ClaudeDir)) { Fail '~\.claude not found. Install Claude Code and run it once first: https://claude.com/claude-code' }
     Ok 'Claude Code folder found'
 
+    # ---------------- 1b. migrate an old claude-rtl install ----------------
+    if (((Test-Path -LiteralPath $OldRuntime) -or (Test-Path -LiteralPath $OldCodeDir)) -and -not $Dry) {
+        Info 'Found an old claude-rtl install. Moving it to claude-perfect-ui.'
+        foreach ($s in $Services) {
+            $t = Get-ScheduledTask -TaskPath $OldTaskPath -TaskName $s -ErrorAction SilentlyContinue
+            if ($t) {
+                Stop-ScheduledTask -TaskPath $OldTaskPath -TaskName $s -ErrorAction SilentlyContinue
+                Unregister-ScheduledTask -TaskPath $OldTaskPath -TaskName $s -Confirm:$false -ErrorAction SilentlyContinue
+            }
+        }
+        if (Test-Path -LiteralPath $OldStartupCmd) { Remove-Item -LiteralPath $OldStartupCmd -Force -ErrorAction SilentlyContinue }
+        Get-RtlProcs | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Milliseconds 500
+        if ((Test-Path -LiteralPath $OldCodeDir) -and -not (Test-Path -LiteralPath $CodeDir) -and -not $env:CLAUDE_RTL_DIR) {
+            Move-Item -LiteralPath $OldCodeDir -Destination $CodeDir
+            if ((Test-Path -LiteralPath (Join-Path $CodeDir '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) {
+                & git -C $CodeDir remote set-url origin "$RepoUrl.git" 2>$null
+            }
+            Ok "Moved code: $OldCodeDir -> $CodeDir"
+        }
+        if ((Test-Path -LiteralPath $OldRuntime) -and -not (Test-Path -LiteralPath $Runtime)) {
+            Move-Item -LiteralPath $OldRuntime -Destination $Runtime
+            Ok "Moved session data: $OldRuntime -> $Runtime"
+        } elseif (Test-Path -LiteralPath $OldRuntime) {
+            Warn "Both $OldRuntime and $Runtime exist. Old data was left in $OldRuntime."
+        }
+    }
+
     # ---------------- 2. get the code ----------------
     $self = $script:RtlSelfDir
+    $Src = $null
     $git = Get-Command git -ErrorAction SilentlyContinue
     if ($self -and (Test-Path -LiteralPath (Join-Path $self 'watcher.py')) -and (Test-Path -LiteralPath (Join-Path $self 'index.html'))) {
         $Src = $self
@@ -172,24 +206,31 @@ function Invoke-ClaudeRtl {
         & git -C $CodeDir pull --ff-only -q
         if ($LASTEXITCODE -ne 0) { Warn 'git pull failed - keeping the current version' }
         $Src = $CodeDir; Ok "Updated code in $CodeDir"
-    } elseif ($git) {
+    }
+    if (-not $Src -and $git) {
         $tmp = "$CodeDir.tmp"
         Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
-        & git clone -q --depth 1 "$RepoUrl.git" $tmp
-        if ($LASTEXITCODE -ne 0) { Fail 'git clone failed. Check your network.' }
-        Remove-Item -LiteralPath $CodeDir -Recurse -Force -ErrorAction SilentlyContinue
-        Move-Item -LiteralPath $tmp -Destination $CodeDir
-        $Src = $CodeDir; Ok "Downloaded code to $CodeDir"
-    } else {
+        $cloned = $false
+        try { & git clone -q --depth 1 "$RepoUrl.git" $tmp; $cloned = ($LASTEXITCODE -eq 0) } catch { $cloned = $false }
+        if ($cloned) {
+            Remove-Item -LiteralPath $CodeDir -Recurse -Force -ErrorAction SilentlyContinue
+            Move-Item -LiteralPath $tmp -Destination $CodeDir
+            $Src = $CodeDir; Ok "Downloaded code to $CodeDir"
+        } else {
+            Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+            Warn 'git clone failed - trying the zip download instead'
+        }
+    }
+    if (-not $Src) {
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-        $tmp = Join-Path ([IO.Path]::GetTempPath()) ('claude-rtl-' + [guid]::NewGuid().ToString('N'))
+        $tmp = Join-Path ([IO.Path]::GetTempPath()) ('claude-perfect-ui-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $tmp | Out-Null
         try {
             $zip = Join-Path $tmp 'src.zip'
             Invoke-WebRequest -UseBasicParsing -Uri "$RepoUrl/archive/refs/heads/main.zip" -OutFile $zip
             Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
-            $dir = Get-ChildItem -LiteralPath $tmp -Directory | Where-Object { $_.Name -like 'claude-rtl-*' } | Select-Object -First 1
-            if (-not $dir) { Fail 'The download looks wrong (no claude-rtl folder inside).' }
+            $dir = Get-ChildItem -LiteralPath $tmp -Directory | Where-Object { $_.Name -like 'claude-perfect-ui-*' } | Select-Object -First 1
+            if (-not $dir) { Fail 'The download looks wrong (no claude-perfect-ui folder inside).' }
             Remove-Item -LiteralPath $CodeDir -Recurse -Force -ErrorAction SilentlyContinue
             Move-Item -LiteralPath $dir.FullName -Destination $CodeDir
         } catch {
@@ -227,7 +268,7 @@ function Invoke-ClaudeRtl {
     $hadCfg = Test-Path -LiteralPath $cfg
     if (-not $hadCfg) { Copy-Item -LiteralPath (Join-Path $Src 'config.json') -Destination $cfg }
     $launcher = @'
-# claude-rtl launcher for Windows (written by install.ps1).
+# claude-perfect-ui launcher for Windows (written by install.ps1).
 # Runs watcher.py or server.py under pythonw and sends output to <name>.log.
 import os, runpy, sys
 name = sys.argv[1]
@@ -247,7 +288,7 @@ runpy.run_path(script, run_name="__main__")
     $launch = Join-Path $Runtime 'launch.pyw'
     $mode = 'task'
     if ($Dry) {
-        Info '[dry-run] would register scheduled tasks \claude-rtl\server and \claude-rtl\watcher'
+        Info '[dry-run] would register scheduled tasks \claude-perfect-ui\server and \claude-perfect-ui\watcher'
     } else {
         try {
             $user = "$env:USERDOMAIN\$env:USERNAME"
@@ -263,7 +304,7 @@ runpy.run_path(script, run_name="__main__")
             }
             foreach ($s in $Services) { Start-ScheduledTask -TaskPath $TaskPath -TaskName $s }
             Remove-Item -LiteralPath $StartupCmd -Force -ErrorAction SilentlyContinue
-            Ok 'Services running (Task Scheduler: \claude-rtl\server, \claude-rtl\watcher)'
+            Ok 'Services running (Task Scheduler: \claude-perfect-ui\server, \claude-perfect-ui\watcher)'
         } catch {
             # no rights for Task Scheduler -> Startup folder + start now
             $mode = 'startup'
@@ -294,20 +335,24 @@ runpy.run_path(script, run_name="__main__")
         if ($mode -eq 'task') {
             $restart = "foreach (`$s in 'watcher','server') { Stop-ScheduledTask -TaskPath '$TaskPath' -TaskName `$s -ErrorAction SilentlyContinue; Start-ScheduledTask -TaskPath '$TaskPath' -TaskName `$s }"
         } else {
-            $restart = "Get-CimInstance Win32_Process -Filter `"Name LIKE 'python%'`" | Where-Object { `$_.CommandLine -like '*claude-rtl-viewer*launch.pyw*' } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force }; " +
+            $restart = "Get-CimInstance Win32_Process -Filter `"Name LIKE 'python%'`" | Where-Object { `$_.CommandLine -like '*claude-perfect-ui*launch.pyw*' } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force }; " +
                        "foreach (`$s in 'watcher','server') { Start-Process -FilePath $(& $q $pyw) -ArgumentList ('`"' + $(& $q $launch) + '`" ' + `$s) -WindowStyle Hidden }"
         }
         $block = @(
             $MarkBegin,
-            "# claude-rtl - RTL viewer for Claude Code ($Url). Managed by install.ps1.",
+            "# claude-perfect-ui - RTL viewer for Claude Code ($Url). Managed by install.ps1.",
             "function rtl { Start-Process '$Url' }",
-            "function rtl-log { Get-Content -LiteralPath (Join-Path `$HOME '.claude\claude-rtl-viewer\watcher.log') -Tail 40 -Wait }",
-            "function rtl-restart { $restart; 'claude-rtl restarted' }",
+            "function rtl-log { Get-Content -LiteralPath (Join-Path `$HOME '.claude\claude-perfect-ui\watcher.log') -Tail 40 -Wait }",
+            "function rtl-restart { $restart; 'claude-perfect-ui restarted' }",
             $MarkEnd
         )
         $prof = $PROFILE
         New-Item -ItemType Directory -Path (Split-Path -Parent $prof) -Force | Out-Null
         $existed = Remove-Block $prof
+        $nb = $MarkBegin; $ne = $MarkEnd   # also drop the old claude-rtl block
+        $MarkBegin = '# >>> claude-rtl >>>'; $MarkEnd = '# <<< claude-rtl <<<'
+        if (Remove-Block $prof) { $existed = $true }
+        $MarkBegin = $nb; $MarkEnd = $ne
         $old = @()
         if (Test-Path -LiteralPath $prof) { $old = [IO.File]::ReadAllLines($prof) }
         [IO.File]::WriteAllLines($prof, [string[]]($old + $block), (New-Object System.Text.UTF8Encoding($true)))
@@ -337,7 +382,7 @@ runpy.run_path(script, run_name="__main__")
             $log = Join-Path $Runtime "$s.log"
             if (Test-Path -LiteralPath $log) { Write-Host "  --- $s.log"; Get-Content -LiteralPath $log -Tail 10 | ForEach-Object { Write-Host "  $_" } }
         }
-        throw 'claude-rtl: the viewer did not start'
+        throw 'claude-perfect-ui: the viewer did not start'
     }
 }
 
@@ -348,7 +393,7 @@ try {
     Invoke-ClaudeRtl -Opt @{ Yes = $Yes; NoHook = $NoHook; NoAliases = $NoAliases; NoApp = $NoApp
                              Uninstall = $Uninstall; Purge = $Purge; DryRun = $DryRun }
 } catch {
-    if ("$_" -notlike 'claude-rtl:*') { Write-Host "  x $_" -ForegroundColor Red }
+    if ("$_" -notlike 'claude-perfect-ui:*') { Write-Host "  x $_" -ForegroundColor Red }
 } finally {
     $ErrorActionPreference = $__eap
 }

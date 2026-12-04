@@ -1,6 +1,6 @@
 # Template: install.sh fills in the @...@ values.
 [Unit]
-Description=claude-rtl @NAME@
+Description=claude-perfect-ui @NAME@
 
 [Service]
 ExecStart="@PYTHON@" "@SCRIPT@"

@@ -29,16 +29,16 @@ jobs:
         run: bash macapp/build-app.sh
 
       - name: Zip app
-        run: ditto -c -k --keepParent "macapp/Claude View.app" Claude-View-macOS.zip
+        run: ditto -c -k --keepParent "macapp/Claude Perfect UI.app" Claude-Perfect-UI-macOS.zip
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Claude-View-macOS
-          path: Claude-View-macOS.zip
+          name: Claude-Perfect-UI-macOS
+          path: Claude-Perfect-UI-macOS.zip
 
       - name: Upload to release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          files: Claude-View-macOS.zip
+          files: Claude-Perfect-UI-macOS.zip

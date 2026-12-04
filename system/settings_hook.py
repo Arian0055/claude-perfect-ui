@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Add or remove the claude-rtl hooks in Claude Code's settings.json.
+Add or remove the claude-perfect-ui hooks in Claude Code's settings.json.
 Used by install.sh and install.ps1. Never touches other keys.
 
   settings_hook.py add    <settings.json> <python> <extract.py>
@@ -10,7 +10,7 @@ The hook command is built here (not by the shell) so quoting is right on every O
 "<python>" "<extract.py>", with forward slashes on Windows (works in cmd and Git Bash).
 
 Prints one word: added (or updated) | present | removed | none
-A backup (settings.json.bak-claude-rtl-<time>) is written before any change.
+A backup (settings.json.bak-claude-perfect-ui-<time>) is written before any change.
 """
 import json, os, shutil, sys, time
 
@@ -19,7 +19,7 @@ EVENTS = ("PostToolUse", "Stop")
 
 def is_ours(h):
     cmd = (h or {}).get("command", "") if isinstance(h, dict) else ""
-    return "extract.py" in cmd and "claude-rtl" in cmd
+    return "extract.py" in cmd and ("claude-perfect-ui" in cmd or "claude-rtl" in cmd)  # old name too, so old hooks get updated
 
 
 def has_ours(groups):
@@ -41,9 +41,9 @@ def load(path):
 
 def save(path, data):
     if os.path.exists(path):
-        shutil.copy2(path, "%s.bak-claude-rtl-%s" % (path, time.strftime("%Y%m%d-%H%M%S")))
+        shutil.copy2(path, "%s.bak-claude-perfect-ui-%s" % (path, time.strftime("%Y%m%d-%H%M%S")))
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    tmp = path + ".tmp-claude-rtl"
+    tmp = path + ".tmp-claude-perfect-ui"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
         f.write("\n")

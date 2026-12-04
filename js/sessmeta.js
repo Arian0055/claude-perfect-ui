@@ -1,0 +1,144 @@
+// claude-perfect-ui · viewer-only session metadata: pin, custom name, close/hide, archive (plain script)
+// Saved in localStorage 'faview-sessmeta':
+//   { pins:{sid:true}, names:{sid:'custom'}, hidden:{sid:<session mtime when closed>}, archived:{sid:true} }
+// hidden = tab closed: it comes back by itself when the session gets new activity (mtime > closedAt).
+// archived = out of the tabs AND the default Projects list, until you unarchive it.
+// Never touches Claude's .jsonl transcripts. A change re-draws the tabs and bumps the
+// 'sessMetaV' store key so the Preact parts (Projects modal) re-render too.
+const SessMeta = (() => {
+  const KEY = 'faview-sessmeta';
+  let st = { pins:{}, names:{}, hidden:{}, archived:{} };
+  try { const j = JSON.parse(localStorage.getItem(KEY) || '{}'); for (const k of Object.keys(st)) if (j[k] && typeof j[k] === 'object') st[k] = j[k]; } catch (e) {}
+  if (typeof Store !== 'undefined') Store.define('sessMetaV', 0);
+  function changed(){
+    try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {}
+    if (typeof Store !== 'undefined') Store.set('sessMetaV', (Store.get('sessMetaV') || 0) + 1);
+    if (typeof buildTabs === 'function') buildTabs();
+    try { document.dispatchEvent(new CustomEvent('sessmeta')); } catch (e) {}
+  }
+  // set('pins', sid, true) / set('names', sid, 'My name') / set('hidden', sid, mtime) — falsy value removes it
+  function set(kind, sid, val){
+    if (!st[kind] || !sid) return;
+    if (val) st[kind][sid] = kind === 'names' ? String(val).trim().slice(0, 80) : (kind === 'hidden' && typeof val === 'number' ? val : true);
+    else delete st[kind][sid];
+    changed();
+  }
+  // closed tabs whose session got new activity come back (called from buildTabs with the index rows)
+  function sync(list){
+    let n = 0;
+    for (const s of list || []){ const h = st.hidden[s.sid]; if (typeof h === 'number' && s.mtime > h){ delete st.hidden[s.sid]; n++; } }
+    if (n){ try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} if (typeof Store !== 'undefined') Store.set('sessMetaV', (Store.get('sessMetaV') || 0) + 1); }
+  }
+  return {
+    get: sid => ({ pin: !!st.pins[sid], name: st.names[sid] || '', hidden: !!st.hidden[sid], archived: !!st.archived[sid] }),
+    set, sync,
+    pinned: sid => !!st.pins[sid],
+    hidden: sid => !!st.hidden[sid],
+    archived: sid => !!st.archived[sid],
+    offBar: sid => !!(st.hidden[sid] || st.archived[sid]),
+    name: sid => st.names[sid] || '',
+    toggle: (kind, sid) => set(kind, sid, !st[kind][sid]),
+    archivedCount: () => Object.keys(st.archived).length,
+    forget: sid => { for (const k of Object.keys(st)) delete st[k][sid]; changed(); },
+    sig: () => JSON.stringify(st),
+  };
+})();
+window.SessMeta = SessMeta;
+
+// ---------- tab close (with Undo) + inline rename ----------
+const TabActions = (() => {
+  const T = s => (typeof tr === 'function' ? tr(s) : s);
+  let toastT = 0;
+  // small toast with an action button ("Tab closed · Undo"); 5 s
+  function toast(msg, actLabel, act){
+    let el = document.getElementById('utoast');
+    if (!el){ el = document.createElement('div'); el.id = 'utoast'; el.setAttribute('role', 'status'); el.setAttribute('data-ui', ''); document.body.appendChild(el); }
+    el.dir = (typeof lang !== 'undefined' && lang !== 'en') ? 'rtl' : 'ltr';
+    el.innerHTML = ''; const sp = document.createElement('span'); sp.textContent = T(msg); el.appendChild(sp);
+    if (act){ const b = document.createElement('button'); b.textContent = T(actLabel); b.onclick = () => { el.classList.remove('show'); act(); }; el.appendChild(b); }
+    el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 5000);
+  }
+  // hide the tab; the session comes back when it gets new activity
+  // viewing this tab? move to the nearest one first
+  function leave(sid){
+    if (typeof current === 'undefined' || sid !== current) return;
+    const ids = [...document.querySelectorAll('#tabs .tab[data-sid]')].map(t => t.dataset.sid);
+    const i = ids.indexOf(sid), next = ids[i + 1] || ids[i - 1];
+    if (next && typeof switchTo === 'function') switchTo(next);
+  }
+  function close(sid){
+    const row = (typeof sessions !== 'undefined' ? sessions : []).find(s => s.sid === sid);
+    leave(sid);
+    SessMeta.set('hidden', sid, row ? (row.mtime || 1) : 1);
+    toast('Tab closed', 'Undo', () => { SessMeta.set('hidden', sid, null); if (typeof switchTo === 'function') switchTo(sid); });
+  }
+  function archive(sid, on){
+    if (on) leave(sid);
+    SessMeta.set('archived', sid, on);
+    if (on) toast('Archived', 'Undo', () => SessMeta.set('archived', sid, false));
+  }
+
+  // ---------- delete: moves the transcript to the macOS Trash (server POST /delete-session) ----------
+  let tok = null;
+  async function token(){ if (!tok){ try { tok = (await (await fetch('/token', { cache:'no-store' })).json()).token; } catch (e) {} } return tok; }
+  // info: { sid, title, cwd, mtime, slug? }; onDone(ok) after the dialog closes
+  function askDelete(info, onDone){
+    const old = document.getElementById('delDlg'); if (old) old.remove();
+    const rtl = typeof lang !== 'undefined' && lang !== 'en';
+    const back = document.createElement('div'); back.id = 'delDlg'; back.className = 'dl-back'; back.setAttribute('data-ui', '');
+    const box = document.createElement('div'); box.className = 'dl-box'; box.dir = rtl ? 'rtl' : 'ltr';
+    box.setAttribute('role', 'alertdialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-labelledby', 'dlT'); box.setAttribute('aria-describedby', 'dlD');
+    const when = info.mtime ? new Date(info.mtime * 1000).toLocaleString(rtl ? 'en-GB' : 'en-US', { dateStyle:'medium', timeStyle:'short' }) : '';
+    const proj = (info.cwd || '').split('/').filter(Boolean).pop() || info.cwd || '';
+    const e = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+    box.innerHTML = '<h3 id="dlT">' + e(T('Delete this session?')) + '</h3>'
+      + '<div class="dl-card"><b dir="auto">' + e(info.title || T('Untitled session')) + '</b>'
+      + '<span><bdi dir="ltr">' + e(proj) + '</bdi>' + (when ? ' · <bdi dir="ltr">' + e(when) + '</bdi>' : '') + '</span></div>'
+      + '<p id="dlD">' + e(T('The transcript is moved to the Trash (Trash › claude-sessions). You can put it back from there.')) + '</p>'
+      + '<div class="dl-msg" role="status"></div>'
+      + '<div class="dl-btns"><button class="dl-cancel">' + e(T('Cancel')) + '</button><button class="dl-go">' + e(T('Move to Trash')) + '</button></div>';
+    back.appendChild(box); document.body.appendChild(back);
+    const cancel = box.querySelector('.dl-cancel'), go = box.querySelector('.dl-go'), msg = box.querySelector('.dl-msg');
+    const shut = ok => { back.remove(); document.removeEventListener('keydown', key, true); onDone && onDone(ok); };
+    const key = ev => { if (ev.key === 'Escape'){ ev.stopPropagation(); ev.preventDefault(); shut(false); }
+      if (ev.key === 'Tab'){ ev.preventDefault(); (document.activeElement === cancel ? go : cancel).focus(); } };
+    document.addEventListener('keydown', key, true);
+    back.addEventListener('mousedown', ev => { if (ev.target === back) shut(false); });
+    cancel.onclick = () => shut(false);
+    go.onclick = async () => {
+      go.disabled = true; msg.textContent = '';
+      try {
+        const r = await fetch('/delete-session', { method:'POST', headers:{ 'Content-Type':'application/json', 'X-Viewer-Token':(await token()) || '' }, body: JSON.stringify({ sid: info.sid }) });
+        const j = await r.json().catch(() => ({}));
+        if (r.ok && j.ok){
+          leave(info.sid); SessMeta.forget(info.sid); shut(true);
+          toast('Moved to Trash — you can restore it from the Trash');
+          return;
+        }
+        if (j.error === 'bad token') tok = null;
+        msg.textContent = T(j.error === 'open' ? 'This session is still open in a terminal. Close it there first.' : 'Could not delete: ' + (j.error || r.status));
+      } catch (err) { msg.textContent = T('Could not reach the viewer server.'); }
+      go.disabled = false;
+    };
+    cancel.focus();
+  }
+  // double-click a tab title (or "Rename…" in the menu): edit in place, Enter saves, Esc cancels
+  function rename(sid){
+    const tab = document.querySelector('#tabs .tab[data-sid="' + CSS.escape(sid) + '"]');
+    const lbl = tab && tab.querySelector('.lbl'); if (!lbl) return false;
+    const inp = document.createElement('input'); inp.className = 'trn-in'; inp.dir = 'auto'; inp.maxLength = 80;
+    const orig = lbl.textContent; inp.value = SessMeta.name(sid) || orig; inp.placeholder = T('Tab name'); inp.setAttribute('aria-label', T('Rename tab'));
+    let done = false;
+    const finish = save => { if (done) return; done = true; const v = inp.value.trim();
+      inp.remove(); if (save && v === orig && !SessMeta.name(sid)) save = false;
+      if (save) SessMeta.set('names', sid, v); else if (typeof buildTabs === 'function'){ document.getElementById('tabs')._sig = ''; buildTabs(); } };
+    inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing){ e.preventDefault(); finish(true); } else if (e.key === 'Escape'){ e.preventDefault(); finish(false); } };
+    inp.onkeyup = e => e.preventDefault();      // Space inside the field must not press the tab button
+    inp.onclick = inp.ondblclick = inp.onmousedown = e => e.stopPropagation();
+    inp.onblur = () => finish(true);
+    lbl.replaceWith(inp); inp.focus(); inp.select();
+    return true;
+  }
+  return { close, rename, toast, archive, askDelete, leave };
+})();
+window.TabActions = TabActions;

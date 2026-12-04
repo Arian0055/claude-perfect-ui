@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Claude Perfect UI</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b2521"/>
+      <stop offset="1" stop-color="#171412"/>
+    </linearGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a322c"/>
+      <stop offset="1" stop-color="#2a2420"/>
+    </linearGradient>
+    <linearGradient id="acc" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#e07a4f"/>
+      <stop offset="1" stop-color="#d4643a"/>
+    </linearGradient>
+  </defs>
+  <!-- macOS icon grid: 824x824 body on a 1024 canvas -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="100.5" y="100.5" width="823" height="823" rx="184.5" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="3"/>
+  <!-- viewer panel -->
+  <rect x="210" y="230" width="604" height="564" rx="56" fill="url(#panel)" stroke="#ffffff" stroke-opacity="0.07" stroke-width="3"/>
+  <rect x="210" y="230" width="604" height="78" rx="56" fill="#ffffff" fill-opacity="0.04"/>
+  <rect x="210" y="290" width="604" height="18" fill="#ffffff" fill-opacity="0.04"/>
+  <circle cx="262" cy="269" r="11" fill="#ffffff" fill-opacity="0.22"/>
+  <circle cx="298" cy="269" r="11" fill="#ffffff" fill-opacity="0.22"/>
+  <!-- RTL lines: start at the right edge (orange) -->
+  <rect x="370" y="368" width="384" height="36" rx="18" fill="url(#acc)"/>
+  <rect x="470" y="432" width="284" height="36" rx="18" fill="url(#acc)" fill-opacity="0.75"/>
+  <!-- LTR lines: prompt chevron + lines from the left (cream) -->
+  <path d="M270 536 l42 30 l-42 30" fill="none" stroke="#f2e6da" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="340" y="548" width="300" height="36" rx="18" fill="#f2e6da"/>
+  <rect x="340" y="612" width="210" height="36" rx="18" fill="#f2e6da" fill-opacity="0.55"/>
+  <!-- RTL again, short -->
+  <rect x="560" y="700" width="194" height="36" rx="18" fill="url(#acc)" fill-opacity="0.55"/>
+</svg>

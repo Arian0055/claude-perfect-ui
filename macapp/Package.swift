@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "ClaudeView",
+    name: "ClaudePerfectUI",
     platforms: [.macOS(.v12)],
     targets: [
         .executableTarget(
-            name: "ClaudeView",
+            name: "ClaudePerfectUI",
             path: "Sources/ClaudeView"
         )
     ]

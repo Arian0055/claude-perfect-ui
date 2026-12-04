@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-fa-view watcher — the always-on liveness engine.
+claude-perfect-ui watcher — the always-on liveness engine.
 
 Problem with hooks: PostToolUse(async) is best-effort — it sometimes doesn't fire,
 so the viewer goes stale ("sometimes not alive"). This watcher removes that
@@ -14,7 +14,7 @@ stay as a belt-and-suspenders trigger, but the viewer no longer depends on it.
 import os, json, time, glob
 
 HOME = os.path.expanduser("~")
-BASE = os.path.join(HOME, ".claude", "claude-rtl-viewer")
+BASE = os.path.join(HOME, ".claude", "claude-perfect-ui")
 DIR  = os.path.join(BASE, "sessions")
 ARC  = os.path.join(BASE, "archive")
 OFF  = os.path.join(BASE, "offsets")
@@ -328,7 +328,7 @@ def stats(tp, key):
     if not st or size < st["off"]:
         st = _stats[key] = {"off": 0, "out": {}, "resp": {}, "tok": 0, "last": 0,
                             "ctx": 0, "tools": 0, "title": "", "cwd": "",
-                            "busy": 0, "phase": "", "since": 0}
+                            "busy": 0, "phase": "", "since": 0, "model": ""}
     if size == st["off"]: return st
     evs, st["off"] = read_new(tp, st["off"])
     for ev in evs:
@@ -358,6 +358,7 @@ def stats(tp, key):
             st["busy"], st["phase"] = 0, ""           # the turn is over
         elif t == "assistant":
             u = msg.get("usage") or {}; mid = msg.get("id") or ev.get("uuid")
+            if msg.get("model") and not str(msg["model"]).startswith("<"): st["model"] = msg["model"]
             o = u.get("output_tokens", 0)
             st["out"][mid] = o; st["resp"][mid] = o
             st["ctx"] = (u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0)
@@ -483,6 +484,28 @@ def live_session_ids():
                 ids.add(m.group(1).lower())
     return ids
 
+def registered_session_ids():
+    """Session ids Claude Code itself lists as running: ~/.claude/sessions/<pid>.json
+    (written by every interactive `claude`, resumed or not). Kept only if the pid is alive.
+    This is what makes an idle-but-open terminal keep its tab."""
+    ids = set()
+    d = os.path.join(os.path.expanduser("~"), ".claude", "sessions")
+    try: names = os.listdir(d)
+    except OSError: return ids
+    for n in names:
+        if not n.endswith(".json"): continue
+        try:
+            with open(os.path.join(d, n), encoding="utf-8") as f: j = json.load(f)
+            pid, sid = int(j.get("pid") or 0), str(j.get("sessionId") or "").lower()
+            if not pid or not sid: continue
+            os.kill(pid, 0)                     # raises if the process is gone
+        except PermissionError:
+            pass                                # alive, owned by someone else: still open
+        except Exception:
+            continue
+        ids.add(sid)
+    return ids
+
 def transcript_for(sid):
     """Find the transcript .jsonl path for a session id across all projects."""
     hits = glob.glob(os.path.join(PROJ, "*", f"{sid}.jsonl"))
@@ -509,17 +532,27 @@ def recent_transcripts(window_sec):
     return out
 
 def live_transcripts():
-    """Open Claude sessions = (--resume sessions from ps) ∪ (recently-active files).
-    ps catches resumed sessions reliably; the recency window catches fresh `claude`
-    sessions that have no uuid in their command line. Union, deduped by path."""
+    """Tabs = sessions open in a terminal (any idle time) + recently-closed ones.
+    Open: `claude --resume <uuid>` in ps, or listed in ~/.claude/sessions/ with a live pid.
+    Recently closed: transcript changed within closed_keep_sec (shown dimmed, then dropped).
+    Returns (paths, open_sids)."""
+    open_sids = live_session_ids() | registered_session_ids()
     paths = set()
-    for sid in live_session_ids():
+    for sid in open_sids:
         tp = transcript_for(sid)
         if tp: paths.add(tp)
-    window = int(cfg("live_window_sec", 1200))   # 20 min of activity = "open"
-    for tp in recent_transcripts(window):
+    keep = int(cfg("closed_keep_sec", cfg("live_window_sec", 7200)))
+    for tp in recent_transcripts(keep):
         paths.add(tp)
-    return list(paths)
+    # one transcript per session id: the same <sid>.jsonl can exist under two project folders
+    # (e.g. after a project folder rename the history is copied) -> keep the newest copy only
+    best = {}
+    for tp in paths:
+        sid = os.path.splitext(os.path.basename(tp))[0].lower()
+        try: mt = os.path.getmtime(tp)
+        except OSError: continue
+        if sid not in best or mt > best[sid][0]: best[sid] = (mt, tp)
+    return [tp for _, tp in best.values()], open_sids
 
 # ---- auto-delete: drop viewer files of sessions untouched for keep_days ----
 _UUID_NAME = re.compile(r'^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.', re.I)
@@ -563,7 +596,7 @@ def main():
         interval  = float(cfg("watch_ms", 500)) / 1000.0
         changed_sid, changed_mtime = None, 0
         rows = []
-        live = live_transcripts()
+        live, open_sids = live_transcripts()
         if time.time() - _last_prune >= PRUNE_EVERY:
             _last_prune = time.time()
             try:
@@ -580,13 +613,16 @@ def main():
                     changed_sid, changed_mtime = sid, mt
                 if not os.path.exists(os.path.join(DIR, f"{sid}.md")): continue
                 st = stats(tp, sid)
+                is_open = sid.lower() in open_sids
                 # sid, label, mtime, total out tokens, last response tokens,
                 # context size, agents, running agents, title, cwd,
-                # busy (Claude is working), phase (thinking/writing/tool:<name>), busy since
+                # busy (Claude is working), phase (thinking/writing/tool:<name>), busy since,
+                # model, open (1 = a terminal still runs it, 0 = closed recently)
                 rows.append("\t".join([sid, _clean(project_label(tp, st)), str(mt), str(st.get("tok", 0)),
                                        str(st.get("last", 0)), str(st.get("ctx", 0)),
                                        str(nag), str(nrun), _clean(st.get("title")), _clean(st.get("cwd")),
-                                       str(st.get("busy", 0)), _clean(st.get("phase")), str(st.get("since", 0))]))
+                                       str(st.get("busy", 0) if is_open else 0), _clean(st.get("phase") if is_open else ""),
+                                       str(st.get("since", 0)), _clean(st.get("model")), "1" if is_open else "0"]))
             except Exception:
                 continue
         # index = live sessions only, rewritten each cycle (no ghosts)

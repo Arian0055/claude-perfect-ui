@@ -1,29 +1,28 @@
-// claude-rtl-viewer · state, markdown helpers, text direction, event parser
+// claude-perfect-ui · state, markdown helpers, text direction, event parser
 // Plain script (no build). Files share globals and load in order from index.html.
-// ================= claude-rtl-viewer · event-based, multi-agent =================
-let CFG = { auto_navigate:true, auto_scroll:true, refresh_ms:1000, page_size:12, collapse_code:true, group_tools:4 };
+// ================= claude-perfect-ui · event-based, multi-agent =================
+let CFG = { auto_scroll:true, refresh_ms:1000, page_size:12, collapse_code:true, group_tools:4 };
 
 // ---- state ----
-let current = null;        // selected main session id
-let view = null;           // file key being shown: sid  or  sid.agent-<aid>
-let lastActive = null;
+// current, view, sessions and all settings live in js/store.js (window properties)
 var userTs = 0;
-var autoNav = true, autoScroll = true, showTools = true, wide = false;   // var: toggled via window[k]
-let fontSize = 17;
-let sessions = [];         // index rows
 let agents = {};           // sid -> [agent rows]
 let scroller, turnsEl, olderWrap, olderBtn;
 const cache = {};          // key -> { raw, blocks, shown }
 const openState = new Map();   // "<key>:<id>" -> open?/code mode (survives re-render)
 const PAGE = () => pageSize || CFG.page_size || 10;
-const JUMP_GUARD_SEC = 8;
 
 if (window.marked) marked.setOptions({ langPrefix:'language-' });
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function fmtTok(n){ n=Math.round(+n||0); if(n>=1e6) return (n/1e6).toFixed(1).replace(/\.0$/,'')+'M'; if(n>=1e3) return (n/1e3).toFixed(1).replace(/\.0$/,'')+'k'; return String(n); }
-function fmtDur(ms){ ms=+ms||0; const s=Math.round(ms/1000); if(s<60) return s+'s'; const m=Math.floor(s/60); if(m<60) return m+'m '+(s%60)+'s'; return Math.floor(m/60)+'h '+(m%60)+'m'; }
-function fmtTime(iso){ if(!iso) return ''; const d=new Date(iso); return isNaN(d)?'':d.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit'}); }
+function fmtDur(ms){ ms=+ms||0; const [S,M,H]=typeof durUnits==='function'?durUnits():['s','m','h'];
+  const s=Math.round(ms/1000), m=Math.floor(s/60);
+  const out = s<60 ? s+S : m<60 ? m+M+' '+(s%60)+S : Math.floor(m/60)+H+' '+(m%60)+M;
+  return S==='s' ? out : '⁧'+out+'⁩'; }   // fa/ar words: RTL isolate, so "3 دقیقه 4 ثانیه" keeps its order in LTR boxes
+// fa/ar: 24-hour clock (no AM/PM), digits stay 0-9
+function fmtTime(iso){ if(!iso) return ''; const d=new Date(iso); if (isNaN(d)) return '';
+  return d.toLocaleTimeString('en-US', typeof lang!=='undefined' && lang!=='en' ? {hour:'2-digit',minute:'2-digit',hourCycle:'h23'} : {hour:'2-digit',minute:'2-digit'}); }
 function atBottom(){ return (scroller.scrollTop + scroller.clientHeight) >= (scroller.scrollHeight - 80); }
 
 // ---------- markdown helpers ----------
@@ -43,18 +42,41 @@ function escapeRawHtml(md){
 // harness XML wrappers -> clean markdown (slash commands, !bash, leaked tool calls)
 const HARNESS_TAG = /<\/?(?:antml:)?(command-(message|name|args)|command|sub-command|local-command-(caveat|stdout|stderr)|bash-(input|stdout|stderr)|task-notification|system-reminder|user-prompt-submit-hook|invoke|parameter|function_calls|pasted_content)\b/i;
 const NO_OUTPUT = /^\(.*no\s+output.*\)$/i;
+// pasted text: <pasted_content id="x"> ... </pasted_content id="x"> (the closing tag carries the id too;
+// an unclosed block runs to the end)
+const PASTE_RE = /<pasted_content\b[^>]*>([\s\S]*?)(?:<\/pasted_content\b[^>]*>|$)/gi;
+// trim the paste and drop the shared indent the terminal adds to lines 2+
+function pasteText(p){
+  const ls=p.replace(/^\s*\n/,'').replace(/\s+$/,'').split('\n');
+  const ind=Math.min(...ls.slice(1).filter(l=>l.trim()).map(l=>l.match(/^[ \t]*/)[0].length), Infinity);
+  return ls.map((l,i)=> i===0 ? l.trim() : (isFinite(ind) ? l.slice(Math.min(ind, l.match(/^[ \t]*/)[0].length)) : l)).join('\n');
+}
+// split a prompt into [{paste:false,text}, {paste:true,text}, ...] (own words vs pasted blocks)
+function splitPastes(md){
+  const out=[]; let last=0, m; PASTE_RE.lastIndex=0;
+  while((m=PASTE_RE.exec(md))!==null){
+    if (m[0]===''){ PASTE_RE.lastIndex++; continue; }
+    if (md.slice(last, m.index).trim()) out.push({paste:false, text:md.slice(last, m.index)});
+    last=PASTE_RE.lastIndex;
+    const t=pasteText(m[1]); if (t.trim()) out.push({paste:true, text:t});
+  }
+  if (md.slice(last).trim()) out.push({paste:false, text:md.slice(last)});
+  return out;
+}
 function cleanTags(md){
   if (!HARNESS_TAG.test(md)) return md;
   md = md.replace(/<command-message>[\s\S]*?<\/command-message>/gi,'')
          .replace(/<command>[\s\S]*?<\/command>/gi,'')
          .replace(/<sub-command>[\s\S]*?<\/sub-command>/gi,'')
-         .replace(/<command-name>\s*([\s\S]*?)\s*<\/command-name>/gi,(_,n)=>'`'+n.trim()+'` ')
+         .replace(/<command-name>\s*([\s\S]*?)\s*<\/command-name>[ \t]*\n?[ \t]*(?=<command-args>)/gi,'<command-name>$1</command-name>')   // chip + args on one line
+         .replace(/<command-name>\s*([\s\S]*?)\s*<\/command-name>/gi,(_,n)=>{ n=n.trim(); return (/^\/?[A-Za-z][\w:.-]*$/.test(n) ? (n[0]==='/'?n:'/'+n) : '`'+n+'`')+' '; })   // plain "/name" -> chipped by chipSlash
          .replace(/<command-args>\s*([\s\S]*?)\s*<\/command-args>/gi,(_,a)=>a.trim())
          .replace(/<local-command-caveat>[\s\S]*?<\/local-command-caveat>/gi,'')
          .replace(/<bash-input>\s*([\s\S]*?)\s*<\/bash-input>/gi,(_,c)=>'\n```bash\n$ '+c.trim()+'\n```\n')
          .replace(/<(?:bash|local-command)-stdout>\s*([\s\S]*?)\s*<\/(?:bash|local-command)-stdout>/gi,(_,o)=>{ o=o.trim(); return (!o||NO_OUTPUT.test(o))?'':'\n```\n'+o+'\n```\n'; })
          .replace(/<(?:bash|local-command)-stderr>\s*([\s\S]*?)\s*<\/(?:bash|local-command)-stderr>/gi,(_,e)=>{ e=e.trim(); return e?'\n**stderr:**\n```\n'+e+'\n```\n':''; })
-         .replace(/<pasted_content[^>]*>\s*([\s\S]*?)\s*<\/pasted_content>/gi,(_,p)=>'\n> '+p.trim().replace(/\n/g,'\n> ')+'\n')
+         .replace(PASTE_RE,(_,p)=>'\n> '+pasteText(p).replace(/\n/g,'\n> ')+'\n')
+         .replace(/<\/?pasted_content\b[^>]*>/gi,'')
          .replace(/<(user-prompt-submit-hook|system-reminder)>[\s\S]*?<\/\1>/gi,'');
   if (/<\/?(?:antml:)?(?:invoke|parameter|function_calls)\b/i.test(md)){
     md = md.replace(/\\"/g,'"');
@@ -78,7 +100,7 @@ function mdToHtml(md, breaks){ const s = escapeRawHtml(cleanTags(convertImageMar
 const FA_CH = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/g;
 const EN_CH = /[A-Za-z]/g;
 function textNoCode(el){
-  let s=''; const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement.closest('code,pre')?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT});
+  let s=''; const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement.closest('code,pre,.slash-cmd')?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT});
   let n; while((n=w.nextNode())) s+=n.nodeValue; return s;
 }
 function langDir(s){
@@ -87,7 +109,7 @@ function langDir(s){
   return fa/(fa+en) >= 0.25 ? 'rtl' : 'ltr';    // a few English words inside Persian stay RTL
 }
 function applyDirs(root){
-  const whole = langDir(textNoCode(root)) || 'rtl';
+  const whole = langDir(textNoCode(root)) || (root.querySelector('.slash-cmd') ? 'ltr' : 'rtl');   // a bare "/cmd" reads LTR
   root.setAttribute('dir', whole);
   root.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,ul,ol,table').forEach(el=>{
     el.setAttribute('dir', langDir(textNoCode(el)) || whole);
@@ -112,6 +134,48 @@ function wrapRuns(root, re){
     node.parentNode.replaceChild(frag,node);
   });
 }
+// ---------- slash commands: "/name" as one LTR chip (in RTL text the neutral "/" would land on the wrong side) ----------
+const SLASH_RE = /\/[A-Za-z][\w:.-]*/g;
+const SLASH_PRE = /[\s([{"'«“‹]/;              // starts the text, or follows a space / opening punctuation
+const SLASH_BAD_NEXT = /[\/\\@=#%&*+~^$|<>`]/;  // "/usr/bin", "/a@b"... are paths or code, not commands
+// split a string into [{t, cmd}] parts; before/after = the chars around it (for DOM text nodes)
+function slashParts(s, before, after){
+  const out=[]; let last=0, m; s=s||''; SLASH_RE.lastIndex=0;
+  while((m=SLASH_RE.exec(s))){
+    const tok=m[0].replace(/[.:-]+$/,''), end=m.index+m[0].length;
+    const pc=m.index ? s[m.index-1] : (before||''), nc=end<s.length ? s[end] : (after||'');
+    if ((pc && !SLASH_PRE.test(pc)) || (nc && SLASH_BAD_NEXT.test(nc)) || /\.[A-Za-z0-9]{1,6}$/.test(tok)) continue;   // "/index.html" = a file
+    if (m.index>last) out.push({t:s.slice(last,m.index)});
+    out.push({t:tok, cmd:true}); last=m.index+tok.length;
+  }
+  if (last<s.length) out.push({t:s.slice(last)});
+  return out;
+}
+const EDGE_BLOCK=/^(P|LI|TD|TH|H[1-6]|BLOCKQUOTE|DIV|PRE|UL|OL|TABLE|DETAILS|SUMMARY)$/;
+function edgeCh(node, dir){   // the visible char just before (dir<0) / after a text node, inside its block
+  for (let x=node; x && !(x.nodeType===1 && EDGE_BLOCK.test(x.tagName)); x=x.parentNode)
+    for (let s=dir<0?x.previousSibling:x.nextSibling; s; s=dir<0?s.previousSibling:s.nextSibling){
+      if (s.nodeName==='BR') return '\n'; const t=s.textContent; if (t) return dir<0 ? t[t.length-1] : t[0]; }
+  return '';
+}
+function chipSlash(root){
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode(n){ const p=n.parentElement;
+    if(!p||p.closest('a,code,pre,bdi,script,style')) return NodeFilter.FILTER_REJECT; return n.nodeValue.includes('/')?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_REJECT; }});
+  const ts=[]; let n; while((n=w.nextNode())) ts.push(n);
+  ts.forEach(node=>{
+    const parts=slashParts(node.nodeValue, edgeCh(node,-1), edgeCh(node,1)); if (!parts.some(p=>p.cmd)) return;
+    const f=document.createDocumentFragment();
+    parts.forEach(p=>{ if (!p.cmd){ f.appendChild(document.createTextNode(p.t)); return; }
+      const b=document.createElement('bdi'); b.className='slash-cmd'; b.dir='ltr'; b.textContent=p.t; f.appendChild(b); });
+    node.parentNode.replaceChild(f,node);
+  });
+}
+// tooltip: the command's description, from the /commands list the prompt box loads (window.SLASH_DESC)
+document.addEventListener('mouseover', e=>{
+  const c=e.target.closest && e.target.closest('.slash-cmd'); if (!c || c.title) return;
+  const d=(window.SLASH_DESC||{})[c.textContent.slice(1)]; if (!d || !d.desc) return;
+  c.title = d.kind==='builtin' && typeof tr==='function' ? tr(d.desc) : d.desc;
+});
 // a file path in inline code (abs, ~/… or relative to the session folder) -> opens in the file modal
 const FILE_PATH = /^(~\/|\/|\.{0,2}\/?)?[\w@.+\-\/\[\]]*[\w\-\]]\.[A-Za-z][A-Za-z0-9]{0,7}(:\d+(:\d+)?)?$/;
 function sessionCwd(){ return (sessions.find(s=>s.sid===current)||{}).cwd || ''; }
@@ -149,7 +213,7 @@ function enhanceCodeBlocks(root, keyBase, defMode){
     const nlines=(code.textContent.replace(/\n$/,'').match(/\n/g)||[]).length+1;
     const wrap=document.createElement('div'); wrap.className='codewrap';
     const head=document.createElement('div'); head.className='codehead';
-    head.innerHTML='<span class="lang"><span class="mode-ind"></span><span>'+esc(lang)+' · '+nlines+' lines</span></span><button class="copy">'+COPY_SVG+'</button>';
+    head.innerHTML='<span class="lang"><span class="mode-ind"></span><span>'+esc(lang)+'</span><span>·</span><bdi>'+nlines+' lines</bdi></span><button class="copy">'+COPY_SVG+'</button>';
     const btn=head.querySelector('.copy'), chev=head.querySelector('.mode-ind');
     btn.onclick=(e)=>{ e.stopPropagation(); navigator.clipboard.writeText(code.textContent).then(()=>{
       btn.classList.add('done'); btn.textContent='✓ Copied'; setTimeout(()=>{ btn.classList.remove('done'); btn.innerHTML=COPY_SVG; },1500); }); };
@@ -166,11 +230,33 @@ function enhanceCodeBlocks(root, keyBase, defMode){
 function renderMd(md, keyBase, defMode, breaks){
   const div=document.createElement('div'); div.className='md';
   div.innerHTML=mdToHtml(md, breaks);
-  applyDirs(div); linkPlainPaths(div); wrapRuns(div,PAREN_GROUP); wrapRuns(div,LTR_RUN);
+  chipSlash(div); applyDirs(div); linkPlainPaths(div); wrapRuns(div,PAREN_GROUP); wrapRuns(div,LTR_RUN);
   linkFilePaths(div);
-  div.querySelectorAll('img').forEach(img=>{ img.loading='lazy'; img.onclick=()=>openModal(img.src); });
+  div.querySelectorAll('img').forEach(img=>{ img.loading='lazy'; img.onclick=()=>openModal(img.src); prepImg(img); });
   enhanceCodeBlocks(div, keyBase, defMode);
   return div;
+}
+// images keep their box while loading: the natural size is remembered after the first load
+// (media files don't change), so later renders reserve the exact space and nothing jumps.
+const IMG_SZ = (()=>{ try{ return new Map(JSON.parse(localStorage.getItem('faview-imgsz')||'[]')); }catch(e){ return new Map(); } })();
+function saveImgSz(){ clearTimeout(saveImgSz.t); saveImgSz.t=setTimeout(()=>{ try{ localStorage.setItem('faview-imgsz', JSON.stringify([...IMG_SZ].slice(-400))); }catch(e){} }, 500); }
+function sizeImg(img, w, h){ img.classList.add('sized'); img.style.setProperty('--r', (w/h).toFixed(4)); img.style.setProperty('--nw', w+'px'); }
+function prepImg(img){
+  const src=img.getAttribute('src')||'', known=IMG_SZ.get(src), t0=performance.now();
+  if (known) sizeImg(img, known[0], known[1]);
+  img.classList.add('img-wait');
+  img.addEventListener('load', ()=>{
+    img.classList.remove('img-wait');
+    const w=img.naturalWidth, h=img.naturalHeight;
+    if (w && h){ if (!known || known[0]!==w || known[1]!==h){ IMG_SZ.delete(src); IMG_SZ.set(src,[w,h]); saveImgSz(); } sizeImg(img, w, h); }
+    if (performance.now()-t0>120) img.classList.add('img-in');   // fade only if the wait was visible
+  }, {once:true});
+  img.addEventListener('error', ()=>{
+    const b=document.createElement('span'); b.className='img-broken'; b.title=src;
+    b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m3 3 18 18M9 9h.01"/></svg>'
+      +'<span>Image not available</span><span>·</span><bdi>'+esc((()=>{ const n=src.split('/').pop()||'image'; try{ return decodeURIComponent(n); }catch(e){ return n; } })())+'</bdi>';
+    img.replaceWith(b);
+  }, {once:true});
 }
 
 // ---------- parse the .md stream into events ----------

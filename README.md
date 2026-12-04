@@ -1,8 +1,10 @@
 <div align="center">
 
-<img src="https://trapay.net/images/oss/claude-rtl-banner.png" alt="claude-rtl — broken Persian in the terminal vs clean RTL Persian in the viewer" title="claude-rtl" width="100%">
+<img src="https://trapay.net/images/oss/claude-rtl-banner.png" alt="Claude Perfect UI — broken Persian in the terminal vs clean RTL Persian in the viewer" title="Claude Perfect UI" width="100%">
 
-# 🌙 claude-rtl
+# 🌙 Claude Perfect UI
+
+<sub>Formerly **claude-rtl**. Old links and installs still work; the installer moves your data.</sub>
 
 ### Read your Claude Code sessions in Persian, Arabic, or Hebrew — the right way.
 
@@ -34,17 +36,17 @@ and shows them **right-to-left**, with code and English kept left-to-right.
 
 Terminals are built for left-to-right text. When Claude answers in Persian or Arabic, you get this:
 
-| 😵 In the terminal | 😌 In claude-rtl |
+| 😵 In the terminal | 😌 In Claude Perfect UI |
 |---|---|
 | Words in reverse order | Text reads right-to-left |
 | English and code mixed into the wrong place | English, paths, and code stay left-to-right |
 | Long answers scroll away | Paged, searchable history for every session |
 | One session at a time | All live sessions in one list |
 
-**claude-rtl fixes this without changing how you use Claude Code.** Keep working in the terminal. Read in the browser.
+**Claude Perfect UI fixes this without changing how you use Claude Code.** Keep working in the terminal. Read in the browser.
 
 <p align="center">
-  <img src="assets/screenshot.png" alt="claude-rtl viewer showing a Persian Claude Code session: right-to-left text, left-to-right code, tool calls as diffs and commands" title="claude-rtl viewer" width="90%">
+  <img src="assets/screenshot.png" alt="Claude Perfect UI viewer showing a Persian Claude Code session: right-to-left text, left-to-right code, tool calls as diffs and commands" title="Claude Perfect UI viewer" width="90%">
   <br><sub>📸 A demo session in the viewer: Persian reads right-to-left, code stays left-to-right.</sub>
 </p>
 
@@ -96,25 +98,25 @@ One command. It needs Python 3.8+ and Claude Code.
 **🍏 macOS / 🐧 Linux**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hpakdaman/claude-rtl/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/install.sh | bash
 ```
 
 **🪟 Windows (PowerShell)**
 
 ```powershell
-irm https://raw.githubusercontent.com/hpakdaman/claude-rtl/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/install.ps1 | iex
 ```
 
 Then start a Claude Code session and open **http://127.0.0.1:8787**. 🎉
 
 What the installer does:
 
-- 📥 Gets the code from GitHub into `~/.claude-rtl` (`git clone`, or a zip if git is missing)
-- 🔗 Links the viewer files into `~/.claude/claude-rtl-viewer/` (your `config.json` is kept)
+- 📥 Gets the code from GitHub into `~/.claude-perfect-ui` (`git clone`, or a zip if git is missing)
+- 🔗 Links the viewer files into `~/.claude/claude-perfect-ui/` (your `config.json` is kept)
 - ⚙️ Starts the watcher and the web server, and makes them start at login
 - 🪝 Adds the Claude Code hook to `~/.claude/settings.json` (backup first, other settings untouched)
 - ⌨️ Adds `rtl`, `rtl-log`, `rtl-restart` to your shell
-- 🍏 macOS: asks to install the **Claude View** app
+- 🍏 macOS: asks to install the **Claude Perfect UI** app
 - ✅ Checks the viewer answers, then opens it
 
 🔄 **Update:** run the same command again.
@@ -127,37 +129,37 @@ What the installer does:
 Run from a clone (uses that folder, no download):
 
 ```bash
-git clone https://github.com/hpakdaman/claude-rtl.git && cd claude-rtl
+git clone https://github.com/hpakdaman/claude-perfect-ui.git && cd claude-perfect-ui
 ./install.sh            # Windows: .\install.ps1
 ```
 
 Pass options after `bash -s --`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hpakdaman/claude-rtl/main/install.sh | bash -s -- --no-app --no-hook
+curl -fsSL https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/install.sh | bash -s -- --no-app --no-hook
 ```
 
 | Option (sh) | Option (PowerShell) | Does |
 |---|---|---|
 | `--yes` | `-Yes` | 🤐 No questions (default when piped) |
-| `--no-app` | — | 🍏 Skip the Claude View app |
+| `--no-app` | — | 🍏 Skip the Claude Perfect UI app |
 | `--no-hook` | `-NoHook` | 🪝 Don't touch `settings.json` |
 | `--no-aliases` | `-NoAliases` | ⌨️ Don't touch your shell profile |
 | `--uninstall` | `-Uninstall` | 🧹 Remove services, hook, aliases, links |
-| `--purge` | `-Purge` | 🗑️ With uninstall: also delete sessions and `~/.claude-rtl` |
+| `--purge` | `-Purge` | 🗑️ With uninstall: also delete sessions and `~/.claude-perfect-ui` |
 | `--dry-run` | `-DryRun` | 🧪 Write files only, don't start anything |
 
 Uninstall:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hpakdaman/claude-rtl/main/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/install.sh | bash -s -- --uninstall
 ```
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/hpakdaman/claude-rtl/main/install.ps1))) -Uninstall
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/hpakdaman/claude-perfect-ui/main/install.ps1))) -Uninstall
 ```
 
-Session data stays in `~/.claude/claude-rtl-viewer/` unless you add `--purge`.
+Session data stays in `~/.claude/claude-perfect-ui/` unless you add `--purge`.
 
 </details>
 
@@ -166,10 +168,10 @@ Session data stays in `~/.claude/claude-rtl-viewer/` unless you add `--purge`.
 
 <br>
 
-- Services: `launchd` agents `com.claude-rtl.server` and `com.claude-rtl.watcher` in `~/Library/LaunchAgents/`. They start at login and restart if they stop.
+- Services: `launchd` agents `com.claude-perfect-ui.server` and `com.claude-perfect-ui.watcher` in `~/Library/LaunchAgents/`. They start at login and restart if they stop.
 - Made from the template [`system/launchd.plist.in`](system/launchd.plist.in) with your real home folder and Python path.
-- Old `com.hamed.claude-rtl-viewer*` agents are unloaded and removed.
-- Aliases go into `~/.zshrc` (or `~/.bashrc`) between `# >>> claude-rtl >>>` markers.
+- Old installs from when the project was called **claude-rtl** are moved over: the old services (`com.claude-rtl.*`, `com.hamed.claude-rtl-viewer*`) are removed, `~/.claude/claude-rtl-viewer` (your sessions) moves to `~/.claude/claude-perfect-ui`, and `~/.claude-rtl` moves to `~/.claude-perfect-ui`.
+- Aliases go into `~/.zshrc` (or `~/.bashrc`) between `# >>> claude-perfect-ui >>>` markers.
 
 </details>
 
@@ -178,12 +180,12 @@ Session data stays in `~/.claude/claude-rtl-viewer/` unless you add `--purge`.
 
 <br>
 
-- Services: `systemd --user` units `claude-rtl-server` and `claude-rtl-watcher` in `~/.config/systemd/user/` (template: [`system/systemd.service.in`](system/systemd.service.in)).
+- Services: `systemd --user` units `claude-perfect-ui-server` and `claude-perfect-ui-watcher` in `~/.config/systemd/user/` (template: [`system/systemd.service.in`](system/systemd.service.in)).
 - No systemd user session (WSL, some containers)? The installer starts both in the background and adds `rtl-start` to your shell. Run it after login.
 - `rtl` uses `xdg-open`.
 
 ```bash
-systemctl --user status claude-rtl-server claude-rtl-watcher
+systemctl --user status claude-perfect-ui-server claude-perfect-ui-watcher
 ```
 
 </details>
@@ -193,7 +195,7 @@ systemctl --user status claude-rtl-server claude-rtl-watcher
 
 <br>
 
-- Services: Task Scheduler tasks `\claude-rtl\server` and `\claude-rtl\watcher`. They run hidden (`pythonw`) at logon. If Task Scheduler is not allowed, a `claude-rtl.cmd` goes into your Startup folder instead.
+- Services: Task Scheduler tasks `\claude-perfect-ui\server` and `\claude-perfect-ui\watcher`. They run hidden (`pythonw`) at logon. If Task Scheduler is not allowed, a `claude-perfect-ui.cmd` goes into your Startup folder instead.
 - Files are linked when Windows allows it, else copied. Copies are refreshed each time you run the installer.
 - `rtl`, `rtl-log`, `rtl-restart` are added to your PowerShell `$PROFILE`. If PowerShell blocks profiles, run:
 
@@ -209,10 +211,10 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 <br>
 
 ```bash
-git clone https://github.com/hpakdaman/claude-rtl.git ~/.claude-rtl
-mkdir -p ~/.claude/claude-rtl-viewer && cd ~/.claude/claude-rtl-viewer
-for f in extract.py index.html server.py watcher.py css js; do ln -sfn ~/.claude-rtl/$f .; done
-cp ~/.claude-rtl/config.json .
+git clone https://github.com/hpakdaman/claude-perfect-ui.git ~/.claude-perfect-ui
+mkdir -p ~/.claude/claude-perfect-ui && cd ~/.claude/claude-perfect-ui
+for f in extract.py index.html server.py watcher.py css js assets; do ln -sfn ~/.claude-perfect-ui/$f .; done
+cp ~/.claude-perfect-ui/config.json .
 
 python3 watcher.py &                                # 👀 follow transcripts
 python3 server.py                                   # 🌐 serve the viewer on 127.0.0.1:8787
@@ -222,29 +224,45 @@ The hook is optional (the watcher is enough). Example: [`system/claude-hooks.jso
 
 </details>
 
+### 📋 Requirements
+
+**Required:** Python 3.8+ (standard library only) and Claude Code (run it once so `~/.claude` exists).
+
+**Optional** — the viewer works without these; only the listed feature is missing:
+
+| Needs | Enables | Without it |
+|---|---|---|
+| 🍏 macOS + **iTerm2** (+ `osascript`, built in) | Send prompts / images from the page, open or resume a session from the Projects list | Read-only viewer. Sending shows an error. Sessions in Terminal.app, Linux or Windows can't receive prompts yet. |
+| 🌐 Internet (jsDelivr CDN) | Fonts, Markdown, code colors, top bar, settings, prompt box | Plain text only, no top bar or prompt box. |
+| `ps` (built in on macOS / Linux) | Knows which terminals are open right now | Falls back to "changed recently" |
+| `git` | Installer updates with `git pull` | Installer downloads a zip (needs `curl`, `wget`, or just Python) |
+| `systemd --user` (Linux) | Start at login | Started in the background; run `rtl-start` after login |
+| `xdg-open` (Linux) | `rtl` opens the browser | Open http://127.0.0.1:8787 yourself |
+
+
 ## 🍏 Mac app
 
-**Claude View** is a small native macOS app (Swift + WebKit) that opens the viewer in its own window. You don't need a browser tab.
+**Claude Perfect UI** is a small native macOS app (Swift + WebKit) that opens the viewer in its own window. You don't need a browser tab.
 
 - 🪟 Own window that remembers its size and place
 - ↔️ One-click toggle between wide and narrow (500px) width
 - 🔄 `⌘R` reload, `⇧⌘R` hard reload, plus copy/paste and back/forward swipe
 - 🪶 About 600 KB, macOS 12+
 
-**Install:** the macOS installer asks for it. Or grab `Claude-View-macOS.zip` from [Releases](https://github.com/hpakdaman/claude-rtl/releases), unzip it, and move it to `/Applications`.
+**Install:** the macOS installer asks for it. Or grab `Claude-Perfect-UI-macOS.zip` from [Releases](https://github.com/hpakdaman/claude-perfect-ui/releases), unzip it, and move it to `/Applications`.
 
 The app is ad-hoc signed, not notarized. The installer clears the quarantine flag for you. If you downloaded it by hand, right-click it and choose **Open** on first launch, or run:
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/Claude View.app"
+xattr -dr com.apple.quarantine "/Applications/Claude Perfect UI.app"
 ```
 
 **Or build it yourself** (needs Xcode command line tools):
 
 ```bash
-cd ~/.claude-rtl/macapp
+cd ~/.claude-perfect-ui/macapp
 ./build-app.sh
-cp -R "Claude View.app" /Applications/
+cp -R "Claude Perfect UI.app" /Applications/
 ```
 
 > The app only shows the viewer. The installer keeps `watcher.py` and the web server running.
@@ -284,7 +302,7 @@ flowchart LR
 | 🔧 `config.json` | Settings. |
 | 📥 `install.sh` / `install.ps1` | One-command installers (macOS + Linux / Windows). Re-run to update. |
 | 🧩 `system/` | Service templates (launchd, systemd), the hook helper `settings_hook.py`, and an example hook config. |
-| 🍏 `macapp/` | Source of the **Claude View** macOS app (Swift Package + build script). |
+| 🍏 `macapp/` | Source of the **Claude Perfect UI** macOS app (Swift Package + build script). |
 | 🖼️ `assets/` | Banner image and the HTML it is rendered from. |
 
 </details>
@@ -294,7 +312,7 @@ flowchart LR
 
 <br>
 
-Stored in `~/.claude/claude-rtl-viewer/`:
+Stored in `~/.claude/claude-perfect-ui/`:
 
 | Path | What |
 |---|---|
@@ -319,7 +337,7 @@ Edit `config.json`. The page and watcher pick up changes on the next poll.
   "refresh_ms": 800,
   "collapse_code": true,
   "page_size": 10,
-  "live_window_sec": 1200,
+  "closed_keep_sec": 7200,
   "keep_days": 30
 }
 ```
@@ -332,7 +350,7 @@ Edit `config.json`. The page and watcher pick up changes on the next poll.
 | ⏱️ `refresh_ms` | `800` | How often the page polls, in ms. |
 | 📂 `collapse_code` | `true` | Fold code blocks. |
 | 📄 `page_size` | `10` | Turns per page. |
-| 🟢 `live_window_sec` | `1200` | A session counts as live for 20 min after its last write. |
+| 🟢 `closed_keep_sec` | `7200` | Sessions open in a terminal always have a tab, however long they sit idle. After you close one, its tab stays (dimmed) this long, then goes away. |
 | 🗓️ `keep_days` | `30` | Delete saved sessions not touched for this many days (checked once an hour; live sessions are never deleted). `0` = keep forever. |
 
 ---
