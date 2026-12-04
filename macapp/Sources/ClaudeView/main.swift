@@ -7,18 +7,80 @@ let NARROW_WIDTH: CGFloat = 500
 
 let TOOLBAR_TOGGLE = NSToolbarItem.Identifier("WidthToggle")
 
-class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindowDelegate, NSToolbarDelegate {
+// A native window opened by window.open() / target=_blank. Never a browser tab.
+class PopupWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate {
+    let window: NSWindow
+    let webView: WKWebView
+    private var titleObs: NSKeyValueObservation?
+    var onClose: ((PopupWindowController) -> Void)?
+
+    init(configuration: WKWebViewConfiguration, features: WKWindowFeatures, uiDelegate: WKUIDelegate) {
+        webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.autoresizingMask = [.width, .height]
+        webView.allowsBackForwardNavigationGestures = true
+        webView.uiDelegate = uiDelegate
+
+        let w = CGFloat(features.width?.doubleValue ?? 1200)
+        let h = CGFloat(features.height?.doubleValue ?? 850)
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: max(w, 400), height: max(h, 300)),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        super.init()
+        webView.navigationDelegate = self
+        window.isReleasedWhenClosed = false
+        window.title = "Claude View"
+        window.contentView = webView
+        window.minSize = NSSize(width: 400, height: 300)
+        window.delegate = self
+        window.cascadeTopLeft(from: NSApp.keyWindow?.frame.origin ?? .zero)
+        window.center()
+        titleObs = webView.observe(\.title, options: [.new]) { [weak self] wv, _ in
+            if let t = wv.title, !t.isEmpty { self?.window.title = t }
+        }
+    }
+
+    func show() { window.makeKeyAndOrderFront(nil) }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        decisionHandler(openExternallyIfNeeded(navigationAction.request.url) ? .cancel : .allow)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        titleObs = nil
+        webView.stopLoading()
+        webView.uiDelegate = nil
+        webView.navigationDelegate = nil
+        onClose?(self)
+    }
+}
+
+/// Non-http(s) URLs (mailto:, tel:, ...) go to the system handler. Returns true if handled.
+func openExternallyIfNeeded(_ url: URL?) -> Bool {
+    guard let url = url, let scheme = url.scheme?.lowercased() else { return false }
+    if ["http", "https", "about", "blob", "data", "file"].contains(scheme) { return false }
+    NSWorkspace.shared.open(url)
+    return true
+}
+
+class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate, NSToolbarDelegate {
     var window: NSWindow!
     var webView: WKWebView!
     var isNarrow = false
     var wideWidth: CGFloat = 1200
+    var popups: [PopupWindowController] = []   // strong refs; removed on close
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
+        config.preferences.javaScriptCanOpenWindowsAutomatically = true
 
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
+        webView.uiDelegate = self
         webView.autoresizingMask = [.width, .height]
         webView.allowsBackForwardNavigationGestures = true
 
@@ -63,6 +125,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWind
         mainMenu.addItem(appItem)
         let appMenu = NSMenu()
         appItem.submenu = appMenu
+        appMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         appMenu.addItem(withTitle: "Quit Claude View", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         // Edit menu (Copy/Paste/Cut/Select All). nil target = sent to first responder (the web view).
@@ -172,9 +235,35 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWind
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+    // MARK: - Popups: window.open() and target=_blank open a NEW native window.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        // navigationAction.targetFrame == nil (target=_blank clicks) also lands here.
+        if openExternallyIfNeeded(navigationAction.request.url) { return nil }
+        let popup = PopupWindowController(configuration: configuration, features: windowFeatures, uiDelegate: self)
+        popup.onClose = { [weak self] p in self?.popups.removeAll { $0 === p } }
+        popups.append(popup)
+        popup.show()
+        return popup.webView   // WebKit loads the request into it
+    }
+
+    // window.close() from JS.
+    func webViewDidClose(_ webView: WKWebView) {
+        if let p = popups.first(where: { $0.webView === webView }) { p.window.close() }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        decisionHandler(openExternallyIfNeeded(navigationAction.request.url) ? .cancel : .allow)
+    }
+
     // Local server may not be up yet — retry on failure.
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { retryLoad() }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { retryLoad() }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        // Cancelled navigations (e.g. mailto: handed to the system) are not real failures.
+        if (error as NSError).code == NSURLErrorCancelled || (error as NSError).domain == "WebKitErrorDomain" { return }
+        retryLoad()
+    }
     func retryLoad() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
             guard let self = self, let url = URL(string: APP_URL) else { return }

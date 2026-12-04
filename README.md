@@ -12,6 +12,8 @@ and shows them **right-to-left**, with code and English kept left-to-right.
 <p>
   <img src="https://img.shields.io/badge/Python-3.8%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.8+">
   <img src="https://img.shields.io/badge/macOS-ready-000000?style=for-the-badge&logo=apple&logoColor=white" alt="macOS">
+  <img src="https://img.shields.io/badge/Linux-ready-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux">
+  <img src="https://img.shields.io/badge/Windows-ready-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows">
   <img src="https://img.shields.io/badge/dependencies-zero-2EA44F?style=for-the-badge" alt="Zero dependencies">
   <img src="https://img.shields.io/badge/runs-100%25%20local-E8B86B?style=for-the-badge" alt="100% local">
 </p>
@@ -83,22 +85,136 @@ Python 3 standard library + one HTML file. Nothing to `pip install`.
 
 ## 🚀 Quick start
 
-Try it in 30 seconds (any OS with Python 3):
+One command. It needs Python 3.8+ and Claude Code.
+
+**🍏 macOS / 🐧 Linux**
 
 ```bash
-git clone https://github.com/hpakdaman/claude-rtl.git ~/Sites/claude-rtl
+curl -fsSL https://raw.githubusercontent.com/hpakdaman/claude-rtl/main/install.sh | bash
+```
+
+**🪟 Windows (PowerShell)**
+
+```powershell
+irm https://raw.githubusercontent.com/hpakdaman/claude-rtl/main/install.ps1 | iex
+```
+
+Then start a Claude Code session and open **http://127.0.0.1:8787**. 🎉
+
+What the installer does:
+
+- 📥 Gets the code from GitHub into `~/.claude-rtl` (`git clone`, or a zip if git is missing)
+- 🔗 Links the viewer files into `~/.claude/claude-rtl-viewer/` (your `config.json` is kept)
+- ⚙️ Starts the watcher and the web server, and makes them start at login
+- 🪝 Adds the Claude Code hook to `~/.claude/settings.json` (backup first, other settings untouched)
+- ⌨️ Adds `rtl`, `rtl-log`, `rtl-restart` to your shell
+- 🍏 macOS: asks to install the **Claude View** app
+- ✅ Checks the viewer answers, then opens it
+
+🔄 **Update:** run the same command again.
+
+<details>
+<summary><b>🧰 Options, local install, uninstall</b></summary>
+
+<br>
+
+Run from a clone (uses that folder, no download):
+
+```bash
+git clone https://github.com/hpakdaman/claude-rtl.git && cd claude-rtl
+./install.sh            # Windows: .\install.ps1
+```
+
+Pass options after `bash -s --`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hpakdaman/claude-rtl/main/install.sh | bash -s -- --no-app --no-hook
+```
+
+| Option (sh) | Option (PowerShell) | Does |
+|---|---|---|
+| `--yes` | `-Yes` | 🤐 No questions (default when piped) |
+| `--no-app` | — | 🍏 Skip the Claude View app |
+| `--no-hook` | `-NoHook` | 🪝 Don't touch `settings.json` |
+| `--no-aliases` | `-NoAliases` | ⌨️ Don't touch your shell profile |
+| `--uninstall` | `-Uninstall` | 🧹 Remove services, hook, aliases, links |
+| `--purge` | `-Purge` | 🗑️ With uninstall: also delete sessions and `~/.claude-rtl` |
+| `--dry-run` | `-DryRun` | 🧪 Write files only, don't start anything |
+
+Uninstall:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hpakdaman/claude-rtl/main/install.sh | bash -s -- --uninstall
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/hpakdaman/claude-rtl/main/install.ps1))) -Uninstall
+```
+
+Session data stays in `~/.claude/claude-rtl-viewer/` unless you add `--purge`.
+
+</details>
+
+<details>
+<summary><b>🍏 macOS details</b></summary>
+
+<br>
+
+- Services: `launchd` agents `com.claude-rtl.server` and `com.claude-rtl.watcher` in `~/Library/LaunchAgents/`. They start at login and restart if they stop.
+- Made from the template [`system/launchd.plist.in`](system/launchd.plist.in) with your real home folder and Python path.
+- Old `com.hamed.claude-rtl-viewer*` agents are unloaded and removed.
+- Aliases go into `~/.zshrc` (or `~/.bashrc`) between `# >>> claude-rtl >>>` markers.
+
+</details>
+
+<details>
+<summary><b>🐧 Linux details</b></summary>
+
+<br>
+
+- Services: `systemd --user` units `claude-rtl-server` and `claude-rtl-watcher` in `~/.config/systemd/user/` (template: [`system/systemd.service.in`](system/systemd.service.in)).
+- No systemd user session (WSL, some containers)? The installer starts both in the background and adds `rtl-start` to your shell. Run it after login.
+- `rtl` uses `xdg-open`.
+
+```bash
+systemctl --user status claude-rtl-server claude-rtl-watcher
+```
+
+</details>
+
+<details>
+<summary><b>🪟 Windows details</b></summary>
+
+<br>
+
+- Services: Task Scheduler tasks `\claude-rtl\server` and `\claude-rtl\watcher`. They run hidden (`pythonw`) at logon. If Task Scheduler is not allowed, a `claude-rtl.cmd` goes into your Startup folder instead.
+- Files are linked when Windows allows it, else copied. Copies are refreshed each time you run the installer.
+- `rtl`, `rtl-log`, `rtl-restart` are added to your PowerShell `$PROFILE`. If PowerShell blocks profiles, run:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+</details>
+
+<details>
+<summary><b>🛠️ Manual setup (no installer)</b></summary>
+
+<br>
+
+```bash
+git clone https://github.com/hpakdaman/claude-rtl.git ~/.claude-rtl
 mkdir -p ~/.claude/claude-rtl-viewer && cd ~/.claude/claude-rtl-viewer
-for f in config.json extract.py index.html watcher.py; do ln -sf ~/Sites/claude-rtl/$f .; done
+for f in extract.py index.html server.py watcher.py css js; do ln -sfn ~/.claude-rtl/$f .; done
+cp ~/.claude-rtl/config.json .
 
 python3 watcher.py &                                # 👀 follow transcripts
-python3 -m http.server 8787 --bind 127.0.0.1        # 🌐 serve the viewer
+python3 server.py                                   # 🌐 serve the viewer on 127.0.0.1:8787
 ```
 
-Open the viewer, then start a Claude Code session. 🎉
+The hook is optional (the watcher is enough). Example: [`system/claude-hooks.json`](system/claude-hooks.json).
 
-```bash
-open http://127.0.0.1:8787
-```
+</details>
 
 ## 🍏 Mac app
 
@@ -109,9 +225,9 @@ open http://127.0.0.1:8787
 - 🔄 `⌘R` reload, `⇧⌘R` hard reload, plus copy/paste and back/forward swipe
 - 🪶 About 600 KB, macOS 12+
 
-**Download:** grab `Claude-View-macOS.zip` from [Releases](https://github.com/hpakdaman/claude-rtl/releases), unzip it, and move it to `/Applications`.
+**Install:** the macOS installer asks for it. Or grab `Claude-View-macOS.zip` from [Releases](https://github.com/hpakdaman/claude-rtl/releases), unzip it, and move it to `/Applications`.
 
-The app is ad-hoc signed, not notarized. On first launch, right-click it and choose **Open**, or run:
+The app is ad-hoc signed, not notarized. The installer clears the quarantine flag for you. If you downloaded it by hand, right-click it and choose **Open** on first launch, or run:
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/Claude View.app"
@@ -120,76 +236,12 @@ xattr -dr com.apple.quarantine "/Applications/Claude View.app"
 **Or build it yourself** (needs Xcode command line tools):
 
 ```bash
-cd ~/Sites/claude-rtl/macapp
+cd ~/.claude-rtl/macapp
 ./build-app.sh
 cp -R "Claude View.app" /Applications/
 ```
 
-> The app only shows the viewer. Keep `watcher.py` and the web server running (see below).
-
-<details>
-<summary><b>🍏 Run it forever on macOS (launchd)</b></summary>
-
-<br>
-
-The plists in `system/` use absolute paths. **Change them to your home folder first:**
-
-```bash
-sed -i '' "s#/Users/hamed#$HOME#g" ~/Sites/claude-rtl/system/*.plist
-```
-
-Then install and load them:
-
-```bash
-cp ~/Sites/claude-rtl/system/*.plist ~/Library/LaunchAgents/
-launchctl load ~/Library/LaunchAgents/com.hamed.claude-rtl-viewer.plist
-launchctl load ~/Library/LaunchAgents/com.hamed.claude-rtl-viewer-watcher.plist
-```
-
-Both services start at login and restart if they stop.
-
-</details>
-
-<details>
-<summary><b>🪝 Optional: Claude Code hook</b></summary>
-
-<br>
-
-The watcher is enough. The hook is a backup trigger that updates a session right after each tool call.
-
-Add this to `~/.claude/settings.json` (full file: [`system/claude-hooks.json`](system/claude-hooks.json)). Fix the path to `extract.py`:
-
-```json
-{
-  "hooks": {
-    "PostToolUse": [
-      { "hooks": [{ "type": "command", "command": "python3 ~/Sites/claude-rtl/extract.py", "timeout": 10, "async": true }] }
-    ],
-    "Stop": [
-      { "hooks": [{ "type": "command", "command": "python3 ~/Sites/claude-rtl/extract.py", "timeout": 10 }] }
-    ]
-  }
-}
-```
-
-</details>
-
-<details>
-<summary><b>⌨️ Optional: shell aliases</b></summary>
-
-<br>
-
-```bash
-cat ~/Sites/claude-rtl/system/zshrc-aliases.sh >> ~/.zshrc
-```
-
-| Alias | Does |
-|---|---|
-| `rtl` | 🌐 Opens the viewer |
-| `rtl-log` | 📜 Tails `watcher.log` |
-| `rtl-restart` | 🔄 Restarts the watcher service |
-
-</details>
+> The app only shows the viewer. The installer keeps `watcher.py` and the web server running.
 
 ---
 
@@ -201,7 +253,7 @@ flowchart LR
     A -. "optional hook" .-> C["🪝 extract.py"]
     B --> D["📝 sessions/&lt;id&gt;.md<br/>clean, append-only"]
     C --> D
-    D --> E["🌐 http.server :8787"]
+    D --> E["🌐 server.py :8787"]
     E --> F["🖥️ index.html<br/>RTL render"]
 ```
 
@@ -216,12 +268,16 @@ flowchart LR
 
 | File | Job |
 |---|---|
-| 🖥️ `index.html` | The viewer. Polls session files and renders them RTL. |
-| 👀 `watcher.py` | Daemon. Appends new turns to each session `.md` and keeps the index. |
+| 🖥️ `index.html` | The viewer page (markup only). Loads `css/` and `js/`. |
+| 🎨 `css/viewer.css` | All viewer styles. |
+| 🧩 `js/` | Viewer code, plain scripts, no build: `core` (parsing, text direction), `render` (messages, tools), `data` (polling), `modal` (links and files), `controls`, `i18n` (Persian / Arabic / English UI), `settings`, `main` (start). |
+| 👀 `watcher.py` | Daemon. Writes typed events (prompts, replies, tools, agent reports) per session and per subagent, saves images to `media/`, keeps the index with token stats. |
+| 🌐 `server.py` | Local web server. Serves the viewer and `/file?path=` so clicked files open in the page (home folder only, secret files blocked). |
 | 🪝 `extract.py` | Hook script. Reads hook JSON on stdin and updates that one session. |
 | 🗑️ `extract.sh` | Old bash version of the hook. Not used. |
 | 🔧 `config.json` | Settings. |
-| 🧩 `system/` | Example launchd plists, hook config, and shell aliases. |
+| 📥 `install.sh` / `install.ps1` | One-command installers (macOS + Linux / Windows). Re-run to update. |
+| 🧩 `system/` | Service templates (launchd, systemd), the hook helper `settings_hook.py`, and an example hook config. |
 | 🍏 `macapp/` | Source of the **Claude View** macOS app (Swift Package + build script). |
 | 🖼️ `assets/` | Banner image and the HTML it is rendered from. |
 
@@ -303,7 +359,7 @@ No. It only **reads** transcripts. The optional hook runs async and never blocks
 
 <br>
 
-The watcher and viewer are plain Python + HTML, so yes. Only the `launchd` plists are macOS-only — use `systemd` or Task Scheduler instead.
+Yes. The installer sets up `systemd --user` on Linux and Task Scheduler on Windows. See [Quick start](#-quick-start).
 
 </details>
 
@@ -313,8 +369,8 @@ The watcher and viewer are plain Python + HTML, so yes. Only the `launchd` plist
 
 - [ ] 📈 Rotate `server.log` (it grows forever today)
 - [ ] 🧹 Clean up old files in `sessions/` and `offsets/`
-- [ ] 📌 Remove hard-coded user paths from plists and hook
-- [ ] 🛠️ One-line install script
+- [x] 📌 Remove hard-coded user paths from plists and hook
+- [x] 🛠️ One-line install script
 
 ---
 

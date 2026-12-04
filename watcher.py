@@ -87,7 +87,7 @@ def _clean_leaked_invokes(text):
         return f"*{name}*\n\n" + _fence("json", body)
     return _INVOKE_RE.sub(repl, text)
 
-FORMAT = 2   # bump -> every live session .md is rebuilt from its transcript
+FORMAT = 4   # bump -> every live session .md is rebuilt from its transcript
 
 def _marker(role, ts, **attrs):
     """One event header line: <<<FAVIEW:role|ts|{json attrs}>>>
@@ -187,6 +187,36 @@ def _result_text(b):
         return "\n".join(x.get("text", "") for x in c if isinstance(x, dict) and x.get("type") == "text")
     return ""
 
+MEDIA = os.path.join(BASE, "media")
+os.makedirs(MEDIA, exist_ok=True)
+_EXT = {"image/png":"png","image/jpeg":"jpg","image/gif":"gif","image/webp":"webp"}
+import hashlib, base64, shutil
+def _save_b64(src):
+    """base64 image block -> media/<hash>.<ext> (served by the viewer). Returns url."""
+    try:
+        data = src.get("data") or ""
+        name = hashlib.sha1(data.encode()).hexdigest()[:16] + "." + _EXT.get(src.get("media_type"), "png")
+        fp = os.path.join(MEDIA, name)
+        if not os.path.exists(fp):
+            with open(fp, "wb") as f: f.write(base64.b64decode(data))
+        return "media/" + name
+    except Exception:
+        return ""
+def _copy_file(path):
+    """[Image: source: /path] with no inline data -> copy the file into media/."""
+    try:
+        path = path.strip()
+        if not re.search(r"\.(png|jpe?g|gif|webp)$", path, re.I) or os.path.getsize(path) > 25_000_000: return ""
+        name = hashlib.sha1(path.encode()).hexdigest()[:16] + "." + path.rsplit(".", 1)[-1].lower()
+        fp = os.path.join(MEDIA, name)
+        if not os.path.exists(fp): shutil.copyfile(path, fp)
+        return "media/" + name
+    except Exception:
+        return ""
+_IMG_SRC = re.compile(r"\[Image:\s*source:\s*([^\]]+?)\s*\]", re.I)
+def _img_md(url, label="image"):
+    return f"![{label}]({url})" if url else ""
+
 def events_from(ev):
     """One transcript line -> list of viewer events (strings)."""
     t = ev.get("type"); ts = ev.get("timestamp", "") or ""
@@ -203,6 +233,16 @@ def events_from(ev):
             elif c.get("type") == "tool_use":
                 out.append(_tool_event(c, ts, id=mid, out=tok))
         return out
+    if t == "attachment":
+        # a message the user typed while Claude was still working
+        at = ev.get("attachment") or {}
+        if at.get("type") == "queued_command" and (at.get("commandMode") or "prompt") == "prompt":
+            txt = at.get("prompt")
+            if isinstance(txt, list):
+                txt = "\n".join(x.get("text", "") for x in txt if isinstance(x, dict))
+            if isinstance(txt, str) and txt.strip():
+                out.append(_event("user", at.get("timestamp") or ts, txt, kind="queued"))
+        return out
     if t != "user": return out
     # who really sent this "user" line? (the harness also injects agent reports,
     # task notifications, skill docs and compaction summaries as user lines)
@@ -216,12 +256,22 @@ def events_from(ev):
     if isinstance(content, str):
         if content.strip(): out.append(_event("user", ts, content, **attrs))
         return out
-    texts = []
+    texts = []; imgs = []
     for c in content or []:
         if not isinstance(c, dict): continue
         if c.get("type") == "text" and (c.get("text") or "").strip():
             texts.append(c["text"])
+        elif c.get("type") == "image" and isinstance(c.get("source"), dict):
+            u = _save_b64(c["source"])
+            if u: imgs.append(u)
         elif c.get("type") == "tool_result":
+            # screenshots returned by tools -> thumbnail row
+            rc = c.get("content")
+            if isinstance(rc, list):
+                urls = [_save_b64(x["source"]) for x in rc if isinstance(x, dict) and x.get("type") == "image" and isinstance(x.get("source"), dict)]
+                urls = [u for u in urls if u]
+                if urls:
+                    out.append(_event("result", ts, "\n".join(_img_md(u, "screenshot") for u in urls), **{"for": c.get("tool_use_id", ""), "img": len(urls)}))
             # results are mostly file dumps -> skipped. Kept: failures + question answers.
             tur = ev.get("toolUseResult")
             if c.get("is_error"):
@@ -233,7 +283,16 @@ def events_from(ev):
                 items = ans.items() if isinstance(ans, dict) else enumerate(ans)
                 body = "**Answer**\n\n" + "\n".join(f"- {k}: **{v}**" for k, v in items)
                 out.append(_event("result", ts, body, **{"for": c.get("tool_use_id", ""), "ans": 1}))
-    if texts: out.append(_event("user", ts, "\n\n".join(texts), **attrs))
+    if texts or imgs:
+        body = "\n\n".join(texts)
+        names = _IMG_SRC.findall(body)
+        if imgs:     # inline data wins; the "[Image: source: …]" line only names it
+            body = _IMG_SRC.sub("", body).strip()
+            body = (body + "\n\n" if body else "") + "\n".join(
+                _img_md(u, os.path.basename(names[i]) if i < len(names) else "image") for i, u in enumerate(imgs))
+        else:
+            body = _IMG_SRC.sub(lambda m: _img_md(_copy_file(m.group(1)), os.path.basename(m.group(1).strip())) or m.group(0), body)
+        out.append(_event("user", ts, body, **attrs))
     return out
 
 def read_new(tp, off):
@@ -315,7 +374,7 @@ def process(tp, key, max_lines):
     evs, new_off = read_new(tp, prev)
     chunks = []
     for ev in evs:
-        if ev.get("type") in ("user", "assistant"):
+        if ev.get("type") in ("user", "assistant", "attachment"):
             chunks.extend(events_from(ev))
     with open(off_file, "w") as f: f.write(f"{FORMAT}:{new_off}")
     if not chunks: return False
@@ -454,7 +513,7 @@ def main():
                 # context size, agents, running agents, title
                 rows.append("\t".join([sid, _clean(project_label(tp, st)), str(mt), str(st.get("tok", 0)),
                                        str(st.get("last", 0)), str(st.get("ctx", 0)),
-                                       str(nag), str(nrun), _clean(st.get("title"))]))
+                                       str(nag), str(nrun), _clean(st.get("title")), _clean(st.get("cwd"))]))
             except Exception:
                 continue
         # index = live sessions only, rewritten each cycle (no ghosts)

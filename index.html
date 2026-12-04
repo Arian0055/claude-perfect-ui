@@ -5,707 +5,114 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Claude · Viewer</title>
 
-<!-- Tailwind (CDN) -->
-<script src="https://cdn.tailwindcss.com"></script>
+<!-- fonts: Inter for Latin, Vazirmatn for Persian, JetBrains Mono for code -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.1.0/index.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-Variable-font-face.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@5.1.0/index.css">
 <!-- markdown + code highlight -->
-<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/styles/github-dark.min.css">
 <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
 
-<style>
-  @font-face{
-    font-family:'Vazirmatn';
-    src: local('Vazirmatn');
-    font-display: swap;
-  }
-  html,body{ overflow-x:hidden; background:#0d1117 !important; color:#e6edf3; }  /* lock dark bg + kill h-scroll */
-  body{ font-family:'Vazirmatn','Noto Sans Arabic',Tahoma,sans-serif; }
-  #scroller,#out{ background:#0d1117; }          /* no white gaps on short content */
-  /* markdown content */
-  .md{ line-height:2; font-size:var(--md-font, 17px); }
-  /* chat turns */
-  .turn-user{ background:#13171f; border:1px solid #21262d; border-radius:12px;
-    padding:11px 15px; margin:1.3rem 0 1rem; position:relative; }
-  .turn-user .md, .turn-user{ color:#c9d1d9; }
-  .turn-ai{ padding:2px; margin:0 0 1.4rem; border-bottom:1px solid #1b2129; padding-bottom:1.2rem; }
-  .turn-ai:last-child{ border-bottom:0; }
-  /* subtle status marker (interrupted, etc.) — no box, dim, centered */
-  .turn-meta{ text-align:center; color:#6e7681; font-size:11px; font-style:italic;
-    margin:.6rem 0; opacity:.7; unicode-bidi:plaintext; }
-  /* head row: label + time */
-  .turn-head{ display:flex; align-items:center; gap:10px; margin-bottom:6px; flex-direction:row; }
-  .turn-user .turn-head{ justify-content:space-between; }
-  .turn-user-label{ font-size:11px; color:#58a6ff; font-weight:700; }
-  .turn-ai-label{ font-size:11px; color:#8b949e; font-weight:700; }
-  .turn-time{ font-size:10px; color:#6e7681; font-variant-numeric:tabular-nums; }
-  /* fade-in for freshly arrived turns (so you spot the newest) */
-  /* fade by opacity only (no translateY) so it never shifts layout / causes jump */
-  @keyframes faNew{ 0%{opacity:0} 100%{opacity:1} }
-  @keyframes faGlow{ 0%{background:#1f6feb22} 100%{background:transparent} }
-  .turn-ai.is-new{ animation:faNew .3s ease-out, faGlow 1.6s ease-out .3s; border-radius:10px; }
-  .turn-user.is-new{ animation:faNew .3s ease-out; }
-  @media (prefers-reduced-motion:reduce){ .is-new{ animation:none !important; } }
-  .md p,.md li,.md h1,.md h2,.md h3,.md blockquote,.md td,.md th{ unicode-bidi:plaintext; }
-  .md h1,.md h2,.md h3{ font-weight:800; margin:1rem 0 .5rem; border-bottom:1px solid #21262d; padding-bottom:.3rem; }
-  .md h1{ font-size:1.5rem } .md h2{ font-size:1.3rem } .md h3{ font-size:1.1rem }
-  .md ul,.md ol{ padding-inline-start:1.5rem; margin:.5rem 0 } .md li{ margin:.25rem 0 }
-  .md a{ color:#58a6ff; text-decoration:underline }
-  /* clickable file-path code chips */
-  .md a.filelink{ text-decoration:none; cursor:pointer; }
-  .md a.filelink > code{ transition:.12s; }
-  .md a.filelink:hover > code{ background:#2d333b; color:#79c0ff; text-decoration:underline; }
-  /* inline image attachments — small thumbnail, click to toggle full size */
-  .md img{ max-width:min(320px,100%); max-height:220px; border-radius:8px;
-    border:1px solid #30363d; margin:.5rem 0; cursor:zoom-in; display:block; object-fit:contain; }
-  .md img.zoomed{ max-width:100%; max-height:none; cursor:zoom-out; }
-  .md strong{ color:#fff; font-weight:700 }
-  /* separator between messages — clear divider with a centered dot */
-  .md hr{ border:0; height:0; margin:2rem 0; position:relative; text-align:center; }
-  .md hr::before{ content:''; display:block; border-top:1px solid #30363d; }
-  .md hr::after{ content:'●'; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
-    background:#0d1117; color:#484f58; font-size:10px; padding:0 10px; }
-  .md blockquote{ border-inline-start:3px solid #30363d; padding-inline-start:1rem; color:#9ca3af; margin:.75rem 0 }
-  /* inline code */
-  .md :not(pre) > code{ direction:ltr; unicode-bidi:bidi-override; background:#21262d; color:#e6edf3;
-    padding:.12em .4em; border-radius:6px; font-family:ui-monospace,Menlo,monospace; font-size:.9em; }
-  /* code block — claudecodeui style: header row (lang label + copy), body scrolls */
-  .codewrap{ margin:.9rem 0; border:1px solid #30363d; border-radius:12px; overflow:hidden; background:#161b22; max-width:100%; }
-  .codehead{ display:flex; align-items:center; justify-content:space-between; padding:6px 12px;
-    background:#1b222c; border-bottom:1px solid #30363d; direction:ltr; }
-  .codehead .lang{ font-size:11px; color:#8b949e; text-transform:uppercase; letter-spacing:.05em; font-family:ui-monospace,Menlo,monospace; }
-  .codehead .copy{ font-size:11px; color:#8b949e; background:transparent; border:1px solid #30363d; border-radius:6px;
-    padding:2px 9px; cursor:pointer; display:flex; align-items:center; gap:5px; transition:.15s; }
-  .codehead .copy:hover{ color:#e6edf3; border-color:#484f58; }
-  .codehead .copy.done{ color:#3fb950; border-color:#3fb95055; }
-  /* 3 code modes: collapsed (header only) / window (capped, scrolls) / full (no cap) */
-  .codewrap.collapsed pre{ display:none; }
-  .codewrap.mode-window pre{ max-height:13.5em; overflow:auto; }   /* ~12 lines then scroll */
-  .codewrap.mode-full pre{ max-height:none; }
-  /* diff blocks: GitHub-style red/green bands so an Edit reads as a real compare */
-  .md pre code .hljs-deletion{ display:inline-block; width:100%; background:#3c1618; color:#f1a5ab; }
-  .md pre code .hljs-addition{ display:inline-block; width:100%; background:#12331f; color:#7ee2a8; }
-  .md pre code .hljs-comment{ color:#6e7681; }   /* @@ hunk headers */
-  .codehead .lang{ display:flex; align-items:center; gap:6px; }
-  .codehead .mode-ind{ color:#6e7681; font-size:10px; width:9px; display:inline-block; text-align:center; }
-  .md .codewrap pre{ direction:ltr; text-align:left; background:transparent; border:0; border-radius:0;
-    padding:14px 16px; overflow-x:auto; margin:0; max-width:100%; }
-  .md pre code{ font-family:ui-monospace,Menlo,monospace; font-size:.9em; background:transparent; }
-  /* bare pre (no language) fallback */
-  .md > pre, .turn-ai > pre, .turn-user > pre{ direction:ltr; text-align:left; background:#161b22; border:1px solid #30363d; border-radius:12px; padding:14px 16px; overflow-x:auto; margin:.9rem 0; max-width:100%; }
-  /* tables scroll inside themselves */
-  .md table{ border-collapse:collapse; width:100%; margin:.9rem 0; display:table; table-layout:fixed; }
-  .md th,.md td{ border:1px solid #30363d; padding:8px 12px; white-space:normal; overflow-wrap:anywhere; }
-  .md th{ background:#161b22 }
-  /* thin, nice scrollbars everywhere */
-  *{ scrollbar-width:thin; scrollbar-color:#2a2f3a transparent; }   /* Firefox */
-  *::-webkit-scrollbar{ width:5px; height:5px; }
-  *::-webkit-scrollbar-track{ background:transparent; }
-  *::-webkit-scrollbar-thumb{ background:#2a2f3a; border-radius:6px; }
-  *::-webkit-scrollbar-thumb:hover{ background:#484f58; }
-  *::-webkit-scrollbar-corner{ background:transparent; }
-  .tabscroll::-webkit-scrollbar{ height:4px } .tabscroll::-webkit-scrollbar-thumb{ background:#30363d; border-radius:4px; border:0; }
-</style>
+<link rel="stylesheet" href="css/viewer.css">
+</head>
 </head>
 
-<body class="h-full bg-[#0d1117] text-[#e6edf3]">
-<div class="flex flex-col h-full max-w-full">
-
-  <!-- top bar: tabs + controls -->
-  <header class="sticky top-0 z-20 bg-[#161b22] border-b border-[#30363d]">
-    <!-- tabs row (horizontal scroll, isolated) -->
-    <div id="tabs" class="tabscroll flex gap-1.5 px-3 pt-2 overflow-x-auto whitespace-nowrap"></div>
-    <!-- controls row -->
-    <div class="flex items-center gap-2 px-3 py-2 text-xs flex-wrap">
-      <button id="btnNav"  class="px-3 py-1.5 rounded-lg border border-[#30363d] bg-[#21262d] hover:bg-[#2d333b] transition">Auto-follow: <b class="text-[#3fb950]">On</b></button>
-      <div class="flex items-center rounded-lg border border-[#30363d] bg-[#21262d] overflow-hidden">
-        <button id="fontDec" class="px-2.5 py-1.5 hover:bg-[#2d333b] transition" title="Smaller">A−</button>
-        <span id="fontVal" class="px-1 text-[#8b949e] text-[10px]">17</span>
-        <button id="fontInc" class="px-2.5 py-1.5 hover:bg-[#2d333b] transition" title="Larger">A+</button>
+<body>
+<div class="app">
+  <header class="top" dir="ltr">
+    <div id="tabs"></div>
+    <div class="ctrl">
+      <button id="btnNav" class="tgl tip-l" aria-pressed="false" data-tip="Follow: jump to whichever session replied last."><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg><span class="lbl">Follow</span><i class="sw"></i></button>
+      <div id="meta">Loading…</div>
+      <div class="setwrap">
+        <button id="btnSet" class="tgl tip-r" aria-expanded="false" aria-haspopup="dialog" data-tip="Settings — text, messages, behavior, shortcuts"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="lbl">Settings</span></button>
+        <div id="setPop" class="setpop" role="dialog" aria-label="Settings">
+          <div class="sp-head"><b>Settings</b><span class="sp-sub">Saved in this browser</span><button id="setClose" class="sp-x" aria-label="Close settings">✕</button></div>
+          <div class="sp-body">
+            <section><h4>Language</h4>
+              <div class="srow"><span class="st"><b>UI language</b><small>Menus, labels and tooltips</small></span>
+                <div class="seg2" role="group" aria-label="UI language"><button id="lgFa" aria-pressed="false" lang="fa">فارسی</button><button id="lgAr" aria-pressed="false" lang="ar">العربية</button><button id="lgEn" aria-pressed="false">English</button></div></div>
+            </section>
+            <section><h4>Reading</h4>
+              <div class="srow"><span class="st"><b>Text size</b><small>Keys: + and −</small></span>
+                <div class="stepper" role="group" aria-label="Text size">
+                  <button id="fontDec" aria-label="Smaller text"><span style="font-size:11px">A</span></button>
+                  <button id="fontVal" aria-label="Reset text size" title="Click to reset to 17">17</button>
+                  <button id="fontInc" aria-label="Larger text"><span style="font-size:16px">A</span></button>
+                </div></div>
+              <div class="srow"><span class="st"><b>Column width</b><small>Narrow is easier to read</small></span>
+                <div class="seg2" role="group" aria-label="Column width"><button id="wRead" aria-pressed="false">Narrow</button><button id="wWide" aria-pressed="false">Wide</button></div></div>
+              <div class="srow"><span class="st"><b>Line spacing</b><small>Space between lines of text</small></span>
+                <div class="seg2" role="group" aria-label="Line spacing"><button id="lhC" aria-pressed="false">Tight</button><button id="lhN" aria-pressed="false">Normal</button><button id="lhA" aria-pressed="false">Airy</button></div></div>
+            </section>
+            <section><h4>Messages</h4><div id="swMsg"></div></section>
+            <section><h4>Behavior</h4><div id="swBeh"></div>
+              <div class="srow"><span class="st"><b>Messages per page</b><small>How many load before “Show older”</small></span>
+                <div class="seg2" role="group" aria-label="Messages per page"><button id="pg10" aria-pressed="false">10</button><button id="pg20" aria-pressed="false">20</button><button id="pg50" aria-pressed="false">50</button></div></div>
+            </section>
+            <section id="spKeys"><h4>Keyboard shortcuts</h4>
+              <div class="keys">
+                <div><span class="kbd">J</span> Next prompt of yours</div>
+                <div><span class="kbd">K</span> Previous prompt of yours</div>
+                <div><span class="kbd">T</span> Show / hide tool calls</div>
+                <div><span class="kbd">G</span> Jump to latest message</div>
+                <div><span class="kbd">+ −</span> Text size</div>
+                <div><span class="kbd">?</span> Open settings</div>
+                <div><span class="kbd">Esc</span> Close panel / preview</div>
+              </div>
+              <div class="hint">Works with any keyboard layout (Persian too). Shift-click a link = separate window.</div>
+            </section>
+          </div>
+          <div class="sp-foot"><button id="setReset" class="btn">Reset to defaults</button></div>
+        </div>
       </div>
-      <span id="meta" class="ms-auto text-[#8b949e]">Loading…</span>
     </div>
+    <div id="agents"></div>
   </header>
 
-  <!-- conversation -->
-  <main id="scroller" class="relative flex-1 overflow-y-auto overflow-x-hidden min-w-0 bg-[#0d1117]">
-    <div id="out" class="md px-5 sm:px-8 lg:px-12 xl:px-16 py-5 w-full max-w-4xl lg:max-w-5xl xl:max-w-6xl 2xl:max-w-7xl mx-auto min-w-0">
-      <!-- older button lives at the TOP of the conversation -->
-      <div id="olderWrap" class="hidden justify-center mb-3">
-        <button id="btnOlder" class="px-4 py-1.5 rounded-full text-xs border border-[#30363d] bg-[#161b22] text-[#8b949e] hover:text-[#e6edf3] hover:border-[#484f58] transition">↑ Show 10 older messages</button>
-      </div>
+  <main id="scroller">
+    <div id="out">
+      <div id="viewbar"></div>
+      <div id="olderWrap"><button id="btnOlder" class="pill">↑ Show older messages</button></div>
       <div id="turns"></div>
     </div>
   </main>
 </div>
 
-<!-- floating controls bottom-left, stacked above the left scrollbar -->
-<div class="fixed bottom-5 left-5 z-30 flex flex-col items-center gap-2">
-  <!-- auto-scroll LOCK toggle -->
-  <button id="btnLock" title="Lock auto-scroll"
-    class="w-11 h-11 rounded-full grid place-items-center border shadow-lg shadow-black/40 transition active:scale-95
-           bg-[#21262d] border-[#30363d] text-[#8b949e] hover:text-[#e6edf3]">
-    <svg id="lockIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></svg>
+<div id="dock" class="dock hide" role="toolbar" aria-label="Scroll controls">
+  <button id="btnLock" class="dk-lock tip-up" aria-pressed="true" data-tip="Auto-scroll">
+    <svg id="lockIcon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg>
   </button>
-  <!-- fly-to-end (only when scrolled up) -->
-  <button id="flyEnd"
-    class="hidden items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#1f6feb] text-white text-sm shadow-lg shadow-black/40 hover:bg-[#388bfd] transition active:scale-95">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>
-    Latest
+  <button id="flyEnd" class="dk-fly tip-up" data-tip="Jump to the newest message (G)">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>
+    <span>Latest</span><span id="newCnt" class="dk-new" aria-live="polite"></span>
   </button>
 </div>
 
-<script>
-// ================= fa-view · turn-based, incremental, lazy-older =================
-let CFG = { max_lines:10000, auto_navigate:true, auto_scroll:true, refresh_ms:1500, page_size:10 };
 
-// ---- state ----
-let current = null;        // active tab session id
-let userPicked = false;    // user clicked a tab -> pause following
-let lastActive = null;     // id:mtime seen -> detect NEW reply
-let autoNav = true;        // follow active session
-let autoScroll = true;     // stick to bottom (the LOCK)
-let fontSize = 17;         // md font size (px), persisted in cookie
-let sessions = [];         // [{sid,label,mtime}]
-let scroller, turnsEl, olderWrap, olderBtn;
-
-// per-session cache: turns array + how many are currently shown + last raw md
-const cache = {};          // sid -> { turns:[{role,body}], shown:int, raw:string }
-
-const PAGE = () => CFG.page_size || 10;
-// if the tab you're reading changed within this many seconds, treat it as still
-// "yours" and don't auto-jump to another session that also moved (anti-ping-pong).
-const JUMP_GUARD_SEC = 8;
-
-// marked + highlight — sanitize raw HTML so pasted markup never hijacks the page
-if (window.marked) {
-  marked.setOptions({ langPrefix: 'language-' });   // keep language-xxx class on <code>
-}
-// highlight a <code> element with hljs; returns the detected/declared language
-function highlightCode(codeEl){
-  if (!window.hljs) return 'text';
-  const m = (codeEl.className||'').match(/language-([\w-]+)/);
-  try {
-    if (m && hljs.getLanguage(m[1])){
-      codeEl.innerHTML = hljs.highlight(codeEl.textContent, {language:m[1]}).value;
-      codeEl.classList.add('hljs');
-      return m[1];
-    }
-    const r = hljs.highlightAuto(codeEl.textContent);
-    codeEl.innerHTML = r.value;
-    codeEl.classList.add('hljs');
-    return r.language || 'text';
-  } catch(e){ return m ? m[1] : 'text'; }
-}
-function escapeRawHtml(md){
-  const parts = md.split(/(```[\s\S]*?```|`[^`]*`)/g);
-  return parts.map((p,i)=> i%2 ? p : p.replace(/</g,'&lt;').replace(/>/g,'&gt;')).join('');
-}
-// Claude Code wraps slash-commands, local `!bash` runs, background-task
-// notifications and injected reminders in XML tags that otherwise render as raw
-// literal noise. Turn each into clean markdown (a `/name` chip, a labelled code
-// block, a short task line) and drop pure boilerplate. Only harness wrapper tags
-// are touched — ordinary content tags (<url>, <div>, <img>…) are left alone.
-const HARNESS_TAG = /<\/?(?:antml:)?(command-(message|name|args)|command|sub-command|local-command-(caveat|stdout)|bash-(input|stdout|stderr)|task-notification|task-id|tool-use-id|output-file|status|summary|event|user-prompt-submit-hook|system-reminder|invoke|parameter|function_calls)\b/i;
-const NO_OUTPUT = /^\(.*no\s+output.*\)$/i;
-function cleanTags(md){
-  if (!HARNESS_TAG.test(md)) return md;
-
-  // --- slash command ---
-  md = md.replace(/<command-message>[\s\S]*?<\/command-message>/gi, '');   // redundant label
-  md = md.replace(/<command>[\s\S]*?<\/command>/gi, '');                   // raw template echo
-  md = md.replace(/<sub-command>[\s\S]*?<\/sub-command>/gi, '');
-  md = md.replace(/<command-name>\s*([\s\S]*?)\s*<\/command-name>/gi, (_,n)=> '`'+n.trim()+'` ');
-  md = md.replace(/<command-args>\s*([\s\S]*?)\s*<\/command-args>/gi, (_,a)=> a.trim());
-
-  // --- local `!bash` execution ---
-  md = md.replace(/<local-command-caveat>[\s\S]*?<\/local-command-caveat>/gi, '');   // boilerplate
-  md = md.replace(/<bash-input>\s*([\s\S]*?)\s*<\/bash-input>/gi,
-    (_,c)=> '\n```bash\n$ '+c.trim()+'\n```\n');
-  md = md.replace(/<(?:bash|local-command)-stdout>\s*([\s\S]*?)\s*<\/(?:bash|local-command)-stdout>/gi, (_,o)=>{
-    o = o.trim();
-    return (!o || NO_OUTPUT.test(o)) ? '' : '\n```\n'+o+'\n```\n';
-  });
-  md = md.replace(/<bash-stderr>\s*([\s\S]*?)\s*<\/bash-stderr>/gi, (_,e)=>{
-    e = e.trim();
-    return e ? '\n**stderr:**\n```\n'+e+'\n```\n' : '';
-  });
-
-  // --- background task notification -> one summary line + optional event block ---
-  md = md.replace(/<task-notification>([\s\S]*?)<\/task-notification>/gi, (_,body)=>{
-    const sum = (body.match(/<summary>\s*([\s\S]*?)\s*<\/summary>/i)||[])[1];
-    const evt = (body.match(/<event>\s*([\s\S]*?)\s*<\/event>/i)||[])[1];
-    let out = sum ? '\n**🔔 '+sum.trim()+'**\n' : '';
-    if (evt && evt.trim()) out += '```\n'+evt.trim()+'\n```\n';
-    return out || '';
-  });
-  // leftover task-notification internals (ids/paths/status) -> drop
-  md = md.replace(/<\/?(task-id|tool-use-id|output-file|status|summary|event)>/gi, '');
-
-  // --- injected reminders / hook output -> drop entirely ---
-  md = md.replace(/<(user-prompt-submit-hook|system-reminder)>[\s\S]*?<\/\1>/gi, '');
-
-  // --- leaked tool-call markup (<invoke>/<parameter>, with or without antml:) ---
-  // Raw tool-call XML that spilled into the transcript as literal text. It arrives
-  // JSON-encoded, so quotes are often backslash-escaped (name=\"Bash\") and many
-  // blocks are TRUNCATED (an <invoke> with no closing tag). Normalise escapes
-  // first, then pull the useful param out as a code block and drop the rest.
-  if (/<\/?(?:antml:)?(?:invoke|parameter|function_calls)\b/i.test(md)){
-    md = md.replace(/\\"/g,'"');   // un-escape JSON-leaked quotes so attrs parse
-
-    // closed invoke block -> keep its command/script/content param as a code block
-    md = md.replace(/<(?:antml:)?invoke\b[^>]*>([\s\S]*?)<\/(?:antml:)?invoke>/gi, (_,inner)=>{
-      const cmd = (inner.match(/<(?:antml:)?parameter\s+name="?(?:command|script|content)"?[^>]*>([\s\S]*?)<\/(?:antml:)?parameter>/i)||[])[1];
-      return cmd ? '\n```bash\n'+cmd.trim()+'\n```\n' : '';
-    });
-    // unclosed/truncated invoke -> try to salvage its first param, else drop to EOL-run.
-    md = md.replace(/<(?:antml:)?invoke\b[^>]*>([\s\S]*?)(?=<(?:antml:)?invoke\b|\n\s*\n|$)/gi, (_,inner)=>{
-      const cmd = (inner.match(/<(?:antml:)?parameter\s+name="?(?:command|script|content)"?[^>]*>([\s\S]*?)(?:<\/(?:antml:)?parameter>|$)/i)||[])[1];
-      return cmd ? '\n```bash\n'+cmd.trim()+'\n```\n' : '';
-    });
-    // strip any remaining tags, leftover param scaffolding, and stray """ delimiters
-    md = md.replace(/<\/?(?:antml:)?(?:invoke|parameter|function_calls)\b[^>]*>/gi, '');
-    md = md.replace(/<\/?(?:antml:)?(?:invoke|parameter|function_calls)\b[^>\n]*/gi, '');
-    md = md.replace(/^\s*"""\s*$/gm, '');
-    // drop a dangling "call"/"court" label left on its own line before a (now-gone) block
-    md = md.replace(/^\s*(call|court)\s*$/gim, '');
-  }
-
-  return md.replace(/\n{3,}/g,'\n\n').trim();
-}
-// Image attachments logged as text markers. The viewer is served over http, so a
-// file:// <img> can't auto-load (browser blocks it) and renders as a broken box.
-// Instead show a small "🖼 image" link — clicking it opens the file in a new tab
-// (a user-initiated file:// navigation is allowed). Bare "[Image #N]" has no path
-// -> drop to nothing (empty-turn filter / meta line handles it).
-function convertImageMarkers(md){
-  if (md.indexOf('[Image') === -1) return md;
-  md = md.replace(/\[Image:\s*source:\s*([^\]]+?\.(?:png|jpe?g|gif|webp|bmp|svg))\s*\]/gi, (_,p)=>{
-    const path = p.trim();
-    const name = path.split('/').pop();
-    return '[🖼 '+name+'](file://'+encodeURI(path)+')';
-  });
-  md = md.replace(/\[Image\s*#\d+\]/gi, '');   // bare placeholder, no file
-  return md;
-}
-function mdToHtml(md){ const s=escapeRawHtml(cleanTags(convertImageMarkers(md))); return window.marked ? marked.parse(s) : s; }
-function atBottom(){ return (scroller.scrollTop + scroller.clientHeight) >= (scroller.scrollHeight - 80); }
-
-// parse raw conversation md into turns. marker: <<<FAVIEW:role|ISO8601>>>
-function parseTurns(md){
-  const re = /<<<FAVIEW:(user|assistant)\|([^>]*)>>>/g;
-  const turns = [];
-  let m, last = 0, cur = null;
-  while ((m = re.exec(md)) !== null){
-    if (cur){ cur.body = md.slice(last, m.index); if (cur.body.trim()) turns.push(cur); }
-    else if (m.index > 0 && md.slice(0, m.index).trim()){
-      turns.push({ role:'assistant', ts:'', body: md.slice(0, m.index) });
-    }
-    cur = { role:m[1], ts:m[2]||'', body:'' };
-    last = re.lastIndex;
-  }
-  if (cur){ cur.body = md.slice(last); if (cur.body.trim()) turns.push(cur); }
-  // fallback: no markers at all (old archive) -> one block
-  if (turns.length === 0 && md.trim()) turns.push({ role:'assistant', ts:'', body:md });
-  // drop turns that are pure harness boilerplate (e.g. a lone caveat/reminder) —
-  // they clean down to nothing and would show as an empty bubble.
-  return turns.filter(t => cleanTags(convertImageMarkers(t.body)).trim() !== '');
-}
-
-// format ISO timestamp -> short local time (fa)
-function fmtTime(iso){
-  if (!iso) return '';
-  try {
-    const d = new Date(iso);
-    if (isNaN(d)) return '';
-    return d.toLocaleTimeString('en-US', { hour:'2-digit', minute:'2-digit' });
-  } catch(e){ return ''; }
-}
-
-// build one turn DOM node
-function turnNode(t, isNew){
-  const div = document.createElement('div');
-  const time = fmtTime(t.ts);
-  // Claude Code status markers (e.g. "[Request interrupted by user]") aren't real
-  // messages — render them as a subtle centered meta line, not a full bubble.
-  if (/^\[.*\]$/.test(t.body.trim()) && t.body.trim().length < 80){
-    div.className = 'turn-meta';
-    div.textContent = t.body.trim().replace(/^\[|\]$/g,'');
-    if (isNew) div.classList.add('is-new');
-    return div;
-  }
-  if (t.role === 'user'){
-    div.className = 'turn-user';
-    div.innerHTML = '<div class="turn-head"><span class="turn-user-label">You</span>'
-      + (time ? '<span class="turn-time">'+time+'</span>' : '') + '</div>' + mdToHtml(t.body);
-  } else {
-    div.className = 'turn-ai';
-    div.innerHTML = (time ? '<div class="turn-head"><span class="turn-ai-label">Claude</span><span class="turn-time">'+time+'</span></div>' : '')
-      + mdToHtml(t.body);
-  }
-  if (isNew) div.classList.add('is-new');   // fade-in highlight for freshly arrived turns
-  div.querySelectorAll('p,li,h1,h2,h3,h4,td,th,blockquote').forEach(el=>el.setAttribute('dir','auto'));
-  isolateLtrRuns(div);
-  div.querySelectorAll('pre code').forEach(el=>el.classList.add('hljs'));
-  linkFilePaths(div);
-  div.querySelectorAll('.md img').forEach(img=>{
-    img.loading = 'lazy';
-    img.onclick = ()=> img.classList.toggle('zoomed');
-    img.onerror = ()=>{ img.replaceWith(Object.assign(document.createElement('span'),
-      {className:'turn-meta', textContent:'🖼 image not found', style:'display:block'})); };
-  });
-  enhanceCodeBlocks(div);
-  return div;
-}
-
-// In RTL text, runs of latin/digits (prices, "kie.ai", "2,800 تومان", ~~strikethrough~~)
-// get reordered wrong by the bidi algo because neutral chars (. , = * -) between them
-// aren't isolated. Wrap each LTR/number run in <bdi> so it stays one visual unit.
-// Persian digits ۰-۹ (٠-٩) are treated as part of a number run too.
-// A run may grab leading brackets/quotes and trailing brackets/quotes/punctuation
-// so paren groups like "(Error 429 (Too Many Requests))." stay one LTR unit and
-// don't mirror-flip against the surrounding RTL text.
-const LTR_RUN = /[([{"']*[A-Za-z0-9٠-٩۰-۹](?:[A-Za-z0-9٠-٩۰-۹ .,:;=+\-*/%#@!?()[\]{}"'~،٫٬]*[A-Za-z0-9٠-٩۰-۹])?[)\]}"'.,;:!?]*/g;
-// Inline-code file paths (e.g. the arg of a Read/Edit tool line) -> clickable
-// links that open the file in a new tab via file://. A trailing :line[:col] is
-// kept in the label but dropped from the href (browsers can't deep-link a line).
-const FILE_PATH = /^(~|\/)[^\s]+\.[A-Za-z0-9]{1,8}(:\d+(:\d+)?)?$/;
-function linkFilePaths(root){
-  const home = 'file:///Users/hamed';   // ~ expansion for this machine
-  root.querySelectorAll('.md :not(pre) > code').forEach(code=>{
-    const txt = (code.textContent||'').trim();
-    if (!FILE_PATH.test(txt)) return;
-    const path = txt.replace(/:\d+(:\d+)?$/,'');          // strip :line:col
-    const href = path.startsWith('~')
-      ? home + encodeURI(path.slice(1)).replace(/#/g,'%23')
-      : 'file://' + encodeURI(path).replace(/#/g,'%23');
-    const a = document.createElement('a');
-    a.href = href; a.target = '_blank'; a.rel = 'noopener';
-    a.className = 'filelink';
-    a.appendChild(code.cloneNode(true));
-    code.replaceWith(a);
-  });
-}
-// A bracketed group that mixes scripts, e.g. "(سند memory + ۱۳-۱۰)". A pure-LTR
-// group is already handled by LTR_RUN; this catches the mixed case where the
-// brackets themselves mirror-flip against the outer RTL text. Wrapping the whole
-// group (brackets included) in a plain <bdi> isolates it so the parens stay put
-// while the inside keeps its own natural direction.
-const PAREN_GROUP = /[([{][^()[\]{}]*[)\]}]/g;
-// walk text nodes, apply a regex, wrap each match in a <bdi> (optionally dir)
-function wrapRuns(root, re, dir){
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode(n){
-      if (n.parentElement && n.parentElement.closest('pre,code,script,style,bdi')) return NodeFilter.FILTER_REJECT;
-      re.lastIndex = 0;
-      return re.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
-    }
-  });
-  const targets = [];
-  let n; while ((n = walker.nextNode())) targets.push(n);
-  targets.forEach(node=>{
-    const frag = document.createDocumentFragment();
-    let last = 0; const s = node.nodeValue; re.lastIndex = 0; let m;
-    while ((m = re.exec(s)) !== null){
-      if (!m[0]){ re.lastIndex++; continue; }
-      if (m.index > last) frag.appendChild(document.createTextNode(s.slice(last, m.index)));
-      const b = document.createElement('bdi');
-      if (dir) b.setAttribute('dir', dir);
-      b.textContent = m[0];
-      frag.appendChild(b);
-      last = m.index + m[0].length;
-    }
-    if (last < s.length) frag.appendChild(document.createTextNode(s.slice(last)));
-    node.parentNode.replaceChild(frag, node);
-  });
-}
-function isolateLtrRuns(root){
-  wrapRuns(root, PAREN_GROUP);   // first: isolate bracket groups (keeps () from flipping)
-  wrapRuns(root, LTR_RUN);       // then: isolate latin/number runs (incl. runs left outside groups)
-}
-
-// wrap each <pre><code> in a claudecodeui-style card: header (language + copy)
-function enhanceCodeBlocks(root){
-  root.querySelectorAll('pre > code').forEach(code=>{
-    const pre = code.parentElement;
-    if (pre.closest('.codewrap')) return;           // already wrapped
-    // highlight now (colors) and get the real language
-    const lang = highlightCode(code);
-    const wrap = document.createElement('div'); wrap.className='codewrap';
-    const head = document.createElement('div'); head.className='codehead';
-    const nlines = (code.innerText.match(/\n/g)||[]).length + 1;
-    const label = document.createElement('span'); label.className='lang';
-    label.textContent = lang + ' · ' + nlines + ' lines';
-    label.style.cursor='pointer';
-    const btn = document.createElement('button'); btn.className='copy';
-    btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy';
-    btn.onclick = ()=>{
-      navigator.clipboard.writeText(code.innerText).then(()=>{
-        btn.classList.add('done'); btn.innerHTML = '✓ Copied';
-        setTimeout(()=>{ btn.classList.remove('done'); btn.innerHTML='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy'; }, 1500);
-      });
-    };
-    // mode indicator chevron (shows current state)
-    const chev = document.createElement('span'); chev.className='mode-ind';
-    label.textContent = '';                       // rebuild label with chevron + text
-    const ltxt = document.createElement('span'); ltxt.textContent = lang + ' · ' + nlines + ' lines';
-    label.appendChild(chev); label.appendChild(ltxt);
-
-    head.appendChild(label); head.appendChild(btn);
-    pre.replaceWith(wrap);
-    wrap.appendChild(head); wrap.appendChild(pre);
-
-    // 3 modes, cycled by clicking the header:
-    //   0 collapsed  — header only (default)
-    //   1 window     — changed lines, capped height (~12 lines), scroll inside
-    //   2 full       — all changed lines, no height cap
-    // click copy button never toggles. default mode from config.collapse_code.
-    const MODES = ['collapsed','window','full'];
-    const HINT  = { collapsed:'Expand', window:'All lines', full:'Collapse' };
-    let mode = CFG.collapse_code ? 0 : 1;          // default collapsed if config says so
-    const apply = ()=>{
-      wrap.classList.remove('collapsed','mode-window','mode-full');
-      if (MODES[mode]==='collapsed') wrap.classList.add('collapsed');
-      if (MODES[mode]==='window')    wrap.classList.add('mode-window');
-      if (MODES[mode]==='full')      wrap.classList.add('mode-full');
-      chev.textContent = MODES[mode]==='collapsed' ? '▸' : (MODES[mode]==='window' ? '▾' : '▿');
-      head.title = HINT[MODES[mode]];
-    };
-    head.onclick = (e)=>{ if (e.target.closest('.copy')) return; mode=(mode+1)%3; apply(); };
-    head.style.cursor = 'pointer';
-    apply();
-    if (false){                                    // (old toggle path removed)
-      const toggle = (e)=>{ if (e.target.closest('.copy')) return; wrap.classList.toggle('collapsed'); };
-      head.onclick = toggle;
-      head.style.cursor = 'pointer';
-    }
-  });
-}
-
-// full re-render of the current session's VISIBLE window (last `shown` turns)
-// `newCount` = how many turns at the END are freshly arrived (get fade-in).
-function renderWindow(sid, keepScroll, newCount){
-  const c = cache[sid]; if (!c) return;
-  const prevBottom = autoScroll && atBottom();
-  const prevTop = scroller.scrollTop;                 // remember where user was
-  turnsEl.innerHTML = '';
-  const start = Math.max(0, c.turns.length - c.shown);
-  const firstNew = c.turns.length - (newCount || 0);
-  for (let i=start; i<c.turns.length; i++){
-    turnsEl.appendChild(turnNode(c.turns[i], i >= firstNew));
-  }
-  olderWrap.classList.toggle('hidden', start === 0);
-  olderWrap.classList.toggle('flex', start > 0);
-  if (keepScroll === 'bottom' || prevBottom){
-    scroller.scrollTop = scroller.scrollHeight;
-    requestAnimationFrame(()=>{ scroller.scrollTop = scroller.scrollHeight; });  // re-pin after late reflow (hljs/fonts)
-  }
-  else if (keepScroll !== 'keep') scroller.scrollTop = prevTop;   // not following -> stay put, don't snap to top
-}
-
-function switchTo(sid){
-  current = sid;
-  const c = cache[sid];
-  if (c){ c.shown = Math.min(c.turns.length, PAGE()); renderWindow(sid, 'bottom'); }
-  else { turnsEl.innerHTML = ''; olderWrap.classList.add('hidden'); }
-}
-
-function buildTabs(){
-  const bar = document.getElementById('tabs');
-  bar.innerHTML = '';
-  sessions.forEach(s=>{
-    const el = document.createElement('button');
-    const active = s.sid===current;
-    el.className = 'shrink-0 px-3 py-1.5 rounded-t-lg text-sm border transition '
-      + (active ? 'bg-[#0d1117] text-[#58a6ff] border-[#30363d] border-b-transparent'
-                : 'bg-[#21262d] text-[#8b949e] border-transparent hover:text-[#e6edf3]');
-    el.innerHTML = s.label
-      + ' <span class="text-[#3fb950] text-[10px]">●</span>'
-      + (s.tok ? ' <span class="text-[#6e7681] text-[10px]">'+fmtTok(s.tok)+'</span>' : '');
-    el.title = s.sid + (s.tok ? ' · '+s.tok.toLocaleString()+' tok' : '');
-    el.onclick = ()=>{ userPicked=true; switchTo(s.sid); buildTabs(); };
-    bar.appendChild(el);
-  });
-  // status bar: active session's tokens
-  const cur = sessions.find(s=>s.sid===current);
-  const curTok = cur ? ' · '+fmtTok(cur.tok)+' tokens' : '';
-  document.getElementById('meta').textContent = sessions.length + ' active sessions' + curTok;
-}
-
-// compact token formatter: 11390 -> 11.4k, 2100000 -> 2.1M
-function fmtTok(n){
-  n = n||0;
-  if (n >= 1e6) return (n/1e6).toFixed(1).replace(/\.0$/,'')+'M';
-  if (n >= 1e3) return (n/1e3).toFixed(1).replace(/\.0$/,'')+'k';
-  return String(n);
-}
-
-async function fetchText(path){
-  try { const r = await fetch(path+'?_='+Date.now(),{cache:'no-store'}); return r.ok ? await r.text() : null; }
-  catch(e){ return null; }
-}
-
-async function loadIndex(){
-  const txt = await fetchText('sessions/index.tsv');
-  if (txt===null) return;
-  const rows = txt.trim().split('\n').filter(Boolean).map(l=>{
-    const [sid,label,mtime,tok] = l.split('\t');
-    return { sid, label: label||sid.slice(0,8), mtime: parseInt(mtime||'0',10), tok: parseInt(tok||'0',10) };
-  });
-  rows.sort((a,b)=>b.mtime-a.mtime);
-  sessions = rows;
-
-  // auto-navigate: follow whichever session just produced a NEW reply (id:mtime changed)
-  // BUT never ping-pong: if the session you're already viewing is itself still
-  // active (streaming), it keeps priority — we don't yank you to another tab just
-  // because it also moved this cycle. Only jump when the active session is a
-  // DIFFERENT one AND enough quiet time passed on the current tab.
-  if (autoNav){
-    const act = (await fetchText('sessions/active.txt'))?.trim();
-    const actRow = act && sessions.find(s=>s.sid===act);
-    if (actRow){
-      const stamp = act + ':' + actRow.mtime;
-      const curRow = current && sessions.find(s=>s.sid===current);
-      // current tab still fresh? (its mtime within the jump-guard window) -> stay put
-      const now = Math.floor(Date.now()/1000);
-      const curFresh = curRow && (now - curRow.mtime) < JUMP_GUARD_SEC;
-      if (stamp !== lastActive){
-        lastActive = stamp;
-        if (act === current){ userPicked=false; }          // same tab replied: fine
-        else if (!curFresh){ userPicked=false; switchTo(act); current=act; }  // other tab, and ours is idle -> follow
-        // else: our tab is still active too -> do NOT jump (kills the ping-pong)
-      }
-    }
-  }
-  if (!current && sessions.length) switchTo(sessions[0].sid);
-  if (current && !sessions.find(s=>s.sid===current) && sessions.length) switchTo(sessions[0].sid);
-  buildTabs();
-}
-
-// load current session md -> parse turns -> render last window.
-// Simple + correct: re-parse, and if turn count grew, grow the window so NEW
-// turns are always visible. renderWindow only paints the last `shown` turns, so
-// it stays light even for a 400-turn session.
-async function loadCurrent(){
-  if (!current) return;
-  const md = await fetchText('sessions/'+current+'.md');
-  if (md===null) return;
-  let c = cache[current];
-  if (!c){ c = cache[current] = { turns:[], shown:0, raw:'' }; }
-  if (md === c.raw) return;                 // nothing changed
-
-  const prev = c.turns.length;
-  const next = parseTurns(md);
-  c.raw = md;
-
-  if (prev === 0){
-    // first load → show last PAGE turns
-    c.turns = next;
-    c.shown = Math.min(next.length, PAGE());
-    renderWindow(current, 'bottom');
-    return;
-  }
-
-  const grew = next.length - prev;
-  c.turns = next;
-  if (grew > 0){
-    // new turns arrived → keep however many the user had open, PLUS the new ones,
-    // so the newest message is ALWAYS visible (never stuck on an old window).
-    c.shown = Math.min(next.length, c.shown + grew);
-    renderWindow(current, null, grew);   // fade-in the new tail
-  } else {
-    if (next.length < c.shown) c.shown = Math.min(next.length, PAGE());
-    renderWindow(current);
-  }
-}
-
-async function tick(){ await loadIndex(); await loadCurrent(); }
-
-// ---- controls ----
-function lockSvg(on){
-  // on = locked (follow). closed padlock when locked, open when free.
-  return on
-    ? '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'
-    : '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>';
-}
-function paintLock(){
-  const b=document.getElementById('btnLock'), i=document.getElementById('lockIcon');
-  i.innerHTML = lockSvg(autoScroll);
-  b.className = 'w-11 h-11 rounded-full grid place-items-center border shadow-lg shadow-black/40 transition active:scale-95 '
-    + (autoScroll ? 'bg-[#1f6feb] border-[#1f6feb] text-white' : 'bg-[#21262d] border-[#30363d] text-[#8b949e] hover:text-[#e6edf3]');
-  b.title = autoScroll ? 'Auto-scroll locked (following) — click = unlock' : 'Scroll free — click = lock to latest';
-}
-// ---- persist settings (localStorage; cookie fallback) ----
-// cookies silently DIE on file:// in Chrome -> use localStorage, which works.
-function saveSettings(){
-  const s = JSON.stringify({ autoNav, autoScroll, fontSize });
-  try { localStorage.setItem('faview', s); } catch(e){}
-  try { document.cookie = 'faview=' + encodeURIComponent(s) + ';path=/;max-age=31536000'; } catch(e){}
-}
-function loadSettings(){
-  let raw = null;
-  try { raw = localStorage.getItem('faview'); } catch(e){}
-  if (!raw){
-    const m = document.cookie.match(/(?:^|;\s*)faview=([^;]*)/);
-    if (m) raw = decodeURIComponent(m[1]);
-  }
-  if (!raw) return;
-  try {
-    const s = JSON.parse(raw);
-    if (typeof s.autoNav === 'boolean') autoNav = s.autoNav;
-    if (typeof s.autoScroll === 'boolean') autoScroll = s.autoScroll;
-    if (typeof s.fontSize === 'number') fontSize = s.fontSize;
-  } catch(e){}
-}
-function applyFont(){
-  document.documentElement.style.setProperty('--md-font', fontSize + 'px');
-  const v = document.getElementById('fontVal'); if (v) v.textContent = fontSize;
-}
-
-function initControls(){
-  const bNav=document.getElementById('btnNav');
-  const setNav=()=> bNav.innerHTML = 'Auto-follow: <b class="'+(autoNav?'text-[#3fb950]':'text-[#8b949e]')+'">'+(autoNav?'On':'Off')+'</b>';
-  bNav.onclick=()=>{ autoNav=!autoNav; if(autoNav) userPicked=false; setNav(); saveSettings(); };
-  setNav();
-
-  // auto-scroll LOCK (floating)
-  document.getElementById('btnLock').onclick=()=>{ autoScroll=!autoScroll; paintLock(); if(autoScroll) scroller.scrollTop=scroller.scrollHeight; saveSettings(); };
-  paintLock();
-
-  // font size A- / A+
-  const fInc=document.getElementById('fontInc'), fDec=document.getElementById('fontDec');
-  fInc.onclick=()=>{ fontSize=Math.min(28, fontSize+1); applyFont(); saveSettings(); };
-  fDec.onclick=()=>{ fontSize=Math.max(12, fontSize-1); applyFont(); saveSettings(); };
-  applyFont();
-
-  // older: load 10 more previous turns (lazy, keeps scroll position)
-  olderBtn.onclick=()=>{
-    const c = cache[current]; if (!c) return;
-    const beforeH = scroller.scrollHeight, beforeTop = scroller.scrollTop;
-    c.shown = Math.min(c.turns.length, c.shown + PAGE());
-    renderWindow(current, 'keep');
-    // preserve viewport: keep user looking at the same message
-    scroller.scrollTop = beforeTop + (scroller.scrollHeight - beforeH);
-  };
-
-  // fly-to-end
-  const fly=document.getElementById('flyEnd');
-  fly.onclick=()=>{ scroller.scrollTo({ top:scroller.scrollHeight, behavior:'smooth' }); };
-  const upd=()=>{ const show=!atBottom(); fly.classList.toggle('hidden',!show); fly.classList.toggle('flex',show); };
-  scroller.addEventListener('scroll', upd, { passive:true }); upd();
-}
-
-(async function(){
-  scroller = document.getElementById('scroller');
-  turnsEl  = document.getElementById('turns');
-  olderWrap= document.getElementById('olderWrap');
-  olderBtn = document.getElementById('btnOlder');
-  const c = await fetchText('config.json');
-  if (c){ try{ const j=JSON.parse(c); CFG={...CFG,...j}; autoNav=!!CFG.auto_navigate; autoScroll=!!CFG.auto_scroll; }catch(e){} }
-  loadSettings();   // cookie overrides config defaults (user's saved prefs)
-  initControls();
-  await tick();
-  setInterval(tick, CFG.refresh_ms || 1500);
-})();
-</script>
+<!-- link modal -->
+<div id="lmodal" class="lmodal" role="dialog" aria-modal="true" aria-label="Link preview">
+  <div class="lmbox">
+    <div class="lmbar">
+      <span id="lmUrl"></span>
+      <button id="lmCopy" class="btn">Copy</button>
+      <button id="lmWin" class="btn" title="Open in a separate window (Shift-click a link does this directly)">Open in window</button>
+      <button id="lmClose" class="btn" aria-label="Close">✕</button>
+    </div>
+    <iframe id="lmFrame" title="Link preview" referrerpolicy="no-referrer"></iframe>
+    <div id="lmImgWrap" class="lmimgwrap"><img id="lmImg" alt=""></div>
+    <div id="lmCode" class="lmcode"></div>
+    <div id="lmNote"></div>
+  </div>
+</div>
+<script src="js/core.js"></script>
+<script src="js/render.js"></script>
+<script src="js/data.js"></script>
+<script src="js/modal.js"></script>
+<script src="js/controls.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/main.js"></script>
 </body>
 </html>
