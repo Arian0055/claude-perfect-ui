@@ -16,6 +16,7 @@ and shows them **right-to-left**, with code and English kept left-to-right.
   <img src="https://img.shields.io/badge/Windows-ready-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows">
   <img src="https://img.shields.io/badge/dependencies-zero-2EA44F?style=for-the-badge" alt="Zero dependencies">
   <img src="https://img.shields.io/badge/runs-100%25%20local-E8B86B?style=for-the-badge" alt="100% local">
+  <img src="https://img.shields.io/badge/license-MIT-blue?style=for-the-badge" alt="MIT license">
 </p>
 
 [✨ Features](#-features) ·
@@ -274,7 +275,6 @@ flowchart LR
 | 👀 `watcher.py` | Daemon. Writes typed events (prompts, replies, tools, agent reports) per session and per subagent, saves images to `media/`, keeps the index with token stats. |
 | 🌐 `server.py` | Local web server. Serves the viewer and `/file?path=` so clicked files open in the page (home folder only, secret files blocked). |
 | 🪝 `extract.py` | Hook script. Reads hook JSON on stdin and updates that one session. |
-| 🗑️ `extract.sh` | Old bash version of the hook. Not used. |
 | 🔧 `config.json` | Settings. |
 | 📥 `install.sh` / `install.ps1` | One-command installers (macOS + Linux / Windows). Re-run to update. |
 | 🧩 `system/` | Service templates (launchd, systemd), the hook helper `settings_hook.py`, and an example hook config. |
@@ -367,7 +367,7 @@ Yes. The installer sets up `systemd --user` on Linux and Task Scheduler on Windo
 
 ## 🗺️ Roadmap
 
-- [ ] 📈 Rotate `server.log` (it grows forever today)
+- [x] 📈 Stop `server.log` growing forever (`server.py` keeps no access log)
 - [ ] 🧹 Clean up old files in `sessions/` and `offsets/`
 - [x] 📌 Remove hard-coded user paths from plists and hook
 - [x] 🛠️ One-line install script
@@ -381,3 +381,7 @@ Yes. The installer sets up `systemd --user` on Linux and Task Scheduler on Windo
 <sub>Banner photo by <a href="https://www.pexels.com/photo/20785886/">Zeynep Sude Emek</a> on Pexels.</sub>
 
 </div>
+
+## 📄 License
+
+[MIT](LICENSE) — free to use, change, and share.

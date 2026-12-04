@@ -102,7 +102,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def serve_file(self, raw):
         p = os.path.realpath(os.path.expanduser(re.sub(r":\d+(:\d+)?$", "", raw.strip())))
-        if not p.startswith(HOME + os.sep) or SECRET.search(p):
+        # normcase + "/" so the checks also hold on Windows (case-insensitive, "\" paths)
+        if not os.path.normcase(p).startswith(os.path.normcase(HOME) + os.sep) or SECRET.search(p.replace(os.sep, "/")):
             return self.send_error(403, "not allowed")
         if not os.path.isfile(p):
             return self.send_error(404, "not found")
