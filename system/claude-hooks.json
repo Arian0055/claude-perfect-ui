@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"/Users/hamed/Sites/claude-rtl-viewer/extract.py\"",
+            "command": "python3 ~/.claude/claude-rtl-viewer/extract.py",
             "timeout": 10,
             "async": true
           }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"/Users/hamed/Sites/claude-rtl-viewer/extract.py\"",
+            "command": "python3 ~/.claude/claude-rtl-viewer/extract.py",
             "timeout": 10
           }
         ]
