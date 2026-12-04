@@ -189,7 +189,7 @@ const TabActions = (() => {
       const j = await r.json().catch(() => ({}));
       if (r.status === 409) { toast(tr('Claude is working — reload when it is done')); return false; }
       if (!r.ok || !j.ok){ toast(tr('Could not reload') + (j.error ? ': ' + j.error : '')); return false; }
-      toast(tr(j.how === 'background' ? 'Not running in a terminal — the next prompt starts fresh anyway' : 'Reloading… the session restarts in its terminal tab'));
+      toast(tr(j.how === 'background' ? 'Already up to date — this session runs in the background, so each message starts a fresh Claude with your latest settings' : 'Reloading… the session restarts in its terminal tab'));
       return true;
     } catch (e){ toast(tr('Could not reload')); return false; }
   }

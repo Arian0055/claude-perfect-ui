@@ -1458,3 +1458,42 @@ body.rtlui .cmp-queue{ direction:rtl; font-family:'Inter Variable','Vazirmatn',s
 .cmp-queue .cq-i:hover .cq-now, .cmp-queue .cq-now:focus-visible{ opacity:1; }
 .cmp-queue .cq-now:hover{ color:var(--primary); border-color:var(--accent-line); }
 @media (hover:none){ .cmp-queue .cq-now{ opacity:1; } }
+
+/* send button while Claude works: red Stop (empty box) or Queue (text typed) */
+.cmp-send.cmp-stop{background:#e5484d!important;color:#fff!important;border-color:transparent!important}
+.cmp-send.cmp-stop:hover{background:#d13438!important}
+.cmp-send.cmp-q{background:var(--warn,#e3b341)!important;color:#1a1300!important;border-color:transparent!important}
+/* permission-mode chip (Shift+Tab) */
+.cmp-chip.cmp-mode.m-acceptEdits{color:#a78bfa}
+.cmp-chip.cmp-mode.m-plan{color:#2dd4bf}
+.cmp-chip.cmp-mode.m-auto{color:#f5a524}
+.cmp-chip.cmp-mode.m-bypassPermissions,.cmp-chip.cmp-mode.m-dontAsk{color:#e5484d}
+/* @ file popup */
+.cmp-files .cf-opt{display:flex;align-items:center;gap:8px;grid-template-columns:none}
+.cmp-files .cf-name{font-family:var(--mono,ui-monospace,monospace);font-size:13px;color:var(--text);white-space:nowrap}
+.cmp-files .cf-dir{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;direction:rtl;text-align:left}
+
+/* message on its way: shows at once, so typing never feels frozen */
+.cmp-pend{ display:flex; align-items:center; gap:8px; margin:0 0 6px; padding:7px 10px; border-radius:12px; font-size:12.5px;
+  background:var(--surface-2); border:1px solid var(--line-2); animation:cpIn .16s ease-out; }
+@keyframes cpIn{ from{ opacity:0; transform:translateY(6px); } to{ opacity:1; transform:none; } }
+.cmp-pend .cp-ic{ flex:none; width:18px; height:18px; border-radius:50%; display:grid; place-items:center; font-size:11px; font-weight:700; }
+.cmp-pend .cp-spin{ width:13px; height:13px; border-radius:50%; border:2px solid var(--line-2); border-top-color:var(--primary); animation:cpSpin .7s linear infinite; }
+@keyframes cpSpin{ to{ transform:rotate(360deg); } }
+.cmp-pend .cp-t{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); }
+.cmp-pend .cp-st{ flex:none; font-size:11px; color:var(--dim); }
+.cmp-pend.st-sending{ border-color:var(--accent-line); }
+.cmp-pend.st-sending .cp-t{ opacity:.75; }
+.cmp-pend.st-ok .cp-ic, .cmp-pend.st-queued .cp-ic{ background:color-mix(in srgb, var(--ok, #3fb950) 18%, transparent); color:var(--ok, #3fb950); }
+.cmp-pend.st-ok, .cmp-pend.st-queued{ animation:cpIn .16s ease-out, cpOut .4s ease-in 1.4s forwards; }
+@keyframes cpOut{ to{ opacity:0; transform:translateY(4px); } }
+.cmp-pend.st-err{ border-color:color-mix(in srgb, var(--err, #f85149) 50%, transparent); }
+.cmp-pend.st-err .cp-ic{ background:color-mix(in srgb, var(--err, #f85149) 18%, transparent); color:var(--err, #f85149); }
+.cmp-pend.st-err .cp-st{ color:var(--err, #f85149); }
+.cmp-pend .cp-x{ flex:none; width:22px; height:22px; border:0; border-radius:6px; background:transparent; color:var(--dim); display:grid; place-items:center; cursor:pointer; }
+body.rtlui .cmp-pend{ direction:rtl; font-family:'Inter Variable','Vazirmatn',system-ui,sans-serif; }
+/* send button: spinner while the message is going out */
+.composer.busy .cmp-send:not(.cmp-stop) svg{ opacity:0; }
+.composer.busy .cmp-send:not(.cmp-stop){ position:relative; opacity:1; }
+.composer.busy .cmp-send:not(.cmp-stop)::after{ content:''; position:absolute; width:15px; height:15px; border-radius:50%; border:2px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color:currentColor; animation:cpSpin .7s linear infinite; }
+@media (prefers-reduced-motion:reduce){ .cmp-pend, .cmp-pend .cp-spin, .composer.busy .cmp-send::after{ animation:none; } }

@@ -40,7 +40,27 @@ function escapeRawHtml(md){
   return parts.map((p,i)=> i%2 ? p : p.replace(/</g,'&lt;').replace(/>/g,'&gt;')).join('');
 }
 // harness XML wrappers -> clean markdown (slash commands, !bash, leaked tool calls)
-const HARNESS_TAG = /<\/?(?:antml:)?(command-(message|name|args)|command|sub-command|local-command-(caveat|stdout|stderr)|bash-(input|stdout|stderr)|task-notification|system-reminder|user-prompt-submit-hook|invoke|parameter|function_calls|pasted_content)\b/i;
+const HARNESS_TAG = /<\/?(?:antml:)?([a-z]+[-_][a-z0-9_-]+|command|invoke|parameter)\b/i;
+// IDE / hook context the harness adds for Claude only: hide it like system-reminder
+const HIDDEN_TAGS = 'user-prompt-submit-hook|system-reminder|ide_opened_file|ide_selection|ide_diagnostics|tools-used-before-summary|local-command-caveat';
+// any other <some-tag>…</some-tag> (Claude Code adds new ones over time): small labeled block instead of raw text
+const KNOWN_TAG_LABEL = { 'new-diagnostics':'Diagnostics', 'bash-notification':'Shell notice', 'user-memory-input':'Memory', 'mcp-resource':'MCP resource',
+  'teammate-message':'Teammate message', 'agent-message':'Agent message', 'cross-session-message':'Session message', 'channel':'Channel message' };
+function tagLabel(t){ return KNOWN_TAG_LABEL[t] || t.replace(/[-_]+/g,' ').replace(/^./,c=>c.toUpperCase()); }
+function genericTags(md){
+  // only outside code fences / inline code, only tags with a - or _ in the name (never real HTML),
+  // and only when the tag opens a line (harness style), so Claude's inline mentions stay as written
+  return md.split(/(```[\s\S]*?```|`[^`\n]*`)/g).map((p,i)=> i%2 ? p :
+    p.replace(/(^|\n)[ \t]*<([a-z]+[-_][a-z0-9_-]+)\b([^>\n]*)>([\s\S]*?)<\/\2\s*>/gi,(_,lead,t,attrs,body)=>lead+(()=>{
+      body=body.replace(/^\s*\n|\s+$/g,'');
+      const from=(attrs.match(/\b(?:from-name|from|source|name|path)="([^"]*)"/)||[])[1];
+      const head='**'+tagLabel(t.toLowerCase())+'**'+(from?' · `'+from+'`':'');
+      if (!body.trim()) return '\n> '+head+'\n';
+      const code=/[{};<>]|^\s{2,}\S/m.test(body) && !/^[^\n]{0,200}$/.test(body.trim());
+      return '\n> '+head+'\n>\n'+(code ? '> ```\n> '+body.replace(/\n/g,'\n> ')+'\n> ```' : '> '+body.trim().replace(/\n/g,'\n> '))+'\n';
+    })()).replace(/^[ \t]*<\/?[a-z]+[-_][a-z0-9_-]+\b[^>\n]*>[ \t]*$/gim,'')   // a stray open/close tag alone on its line
+  ).join('');
+}
 const NO_OUTPUT = /^\(.*no\s+output.*\)$/i;
 // pasted text: <pasted_content id="x"> ... </pasted_content id="x"> (the closing tag carries the id too;
 // an unclosed block runs to the end)
@@ -77,7 +97,7 @@ function cleanTags(md){
          .replace(/<(?:bash|local-command)-stderr>\s*([\s\S]*?)\s*<\/(?:bash|local-command)-stderr>/gi,(_,e)=>{ e=e.trim(); return e?'\n**stderr:**\n```\n'+e+'\n```\n':''; })
          .replace(PASTE_RE,(_,p)=>'\n> '+pasteText(p).replace(/\n/g,'\n> ')+'\n')
          .replace(/<\/?pasted_content\b[^>]*>/gi,'')
-         .replace(/<(user-prompt-submit-hook|system-reminder)>[\s\S]*?<\/\1>/gi,'');
+         .replace(new RegExp('<('+HIDDEN_TAGS+')\\b[^>]*>[\\s\\S]*?<\\/\\1>','gi'),'');
   if (/<\/?(?:antml:)?(?:invoke|parameter|function_calls)\b/i.test(md)){
     md = md.replace(/\\"/g,'"');
     md = md.replace(/<(?:antml:)?invoke\b[^>]*>([\s\S]*?)<\/(?:antml:)?invoke>/gi,(_,inner)=>{
@@ -86,6 +106,7 @@ function cleanTags(md){
     });
     md = md.replace(/<\/?(?:antml:)?(?:invoke|parameter|function_calls)\b[^>\n]*>?/gi,'').replace(/^\s*"""\s*$/gm,'');
   }
+  md = genericTags(md);
   return md.replace(/\n{3,}/g,'\n\n').trim();
 }
 function convertImageMarkers(md){
@@ -277,7 +298,7 @@ function parseEvents(md){
 // what is this "user" line really? (harness injects many things as user lines)
 function classifyUser(e){
   const b=e.body.trimStart(), k=e.a.kind;
-  if (k==='agent' || /^Another Claude session sent a message/.test(b) || /^<agent-message/.test(b)) return 'agentmsg';
+  if (k==='agent' || /^Another Claude session sent a message/.test(b) || /^<(agent-message|cross-session-message|teammate-message|channel)\b/.test(b)) return 'agentmsg';
   if (k==='task' || /^<task-notification>/.test(b)) return 'task';
   if (k==='compact' || /^This session is being continued from a previous conversation/.test(b)) return 'compact';
   if (/^Base directory for this skill:/.test(b)) return 'skill';

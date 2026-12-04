@@ -5,13 +5,24 @@ import { html, useStore, useState, useEffect, useRef, useLayoutEffect, t, Icon }
 const I = {
   compact: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
   up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
+  queue: '<path d="M4 6h11M4 12h11M4 18h7"/><path d="M19 14v6M16 17h6"/>',
   clip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   chip: '<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/>',
   brain: '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/>',
   slash: '<path d="M16 3 8 21"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+  folder: '<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/>',
 };
+
+// ---------- permission mode (Shift+Tab, like Claude Code) ----------
+const MODES = [['manual', 'Ask first'], ['acceptEdits', 'Accept edits'], ['plan', 'Plan mode'], ['auto', 'Auto'],
+  ['bypassPermissions', 'Bypass permissions'], ['dontAsk', "Don't ask"]];
+const MODE_CYCLE = ['manual', 'acceptEdits', 'plan', 'auto'];
+const modeLabel = m => (MODES.find(x => x[0] === m) || MODES[0])[1];
 
 // ---------- server calls ----------
 let token = null;
@@ -59,7 +70,7 @@ const SEND_ERR = {
   no_claude: 'Could not find the claude command on this computer.',
   'bad token': 'The viewer server restarted. Reload the page (⌘R).',
 };
-const HINT = 'Enter to send · Shift+Enter new line · / commands · ↑ history';
+const HINT = 'Enter to send · Shift+Enter new line · / commands · @ files · ↑ history · Shift+Tab mode';
 const KIND = { builtin: 'Built-in', skill: 'Skill', plugin: 'Plugin', project: 'Project', command: 'Command' };
 
 // ---------- slash menu ----------
@@ -95,6 +106,21 @@ function SlashMenu({ items, sel, st, slow, onPick, onHover, onRetry }){
       ${c.uses ? html`<span class="co-uses" title=${t('Times you used it')}>${c.uses}×</span>` : null}
       <span class="co-desc" dir="auto">${c.kind === 'builtin' ? t(c.desc) : c.desc}</span>
     </div>`)}
+  </div>`;
+}
+
+// ---------- @ file mention popup ----------
+function FileMenu({ items, sel, onPick, onHover }){
+  const list = useRef(null);
+  useLayoutEffect(() => { const el = list.current && list.current.children[sel]; el && el.scrollIntoView({ block: 'nearest' }); }, [sel]);
+  if (!items) return html`<div class="cmp-pop" aria-busy="true"><div class="cmp-empty" dir="auto">${t('Loading files…')}</div></div>`;
+  if (!items.length) return html`<div class="cmp-pop"><div class="cmp-empty" dir="auto">${t('No matching file')}</div></div>`;
+  return html`<div class="cmp-pop cmp-files" role="listbox" ref=${list}>
+    ${items.map((f, i) => { const dir = f.endsWith('/'), base = f.replace(/\/$/, '').split('/').pop(), up = f.slice(0, f.length - base.length - (dir ? 1 : 0));
+      return html`<div class=${'cmp-opt cf-opt' + (i === sel ? ' on' : '')} role="option" aria-selected=${String(i === sel)}
+        onMouseDown=${e => { e.preventDefault(); onPick(f); }} onMouseEnter=${() => onHover(i)}>
+        <${Icon} d=${dir ? I.folder : I.file} size=${14}/><span class="cf-name" dir="ltr">${base}${dir ? '/' : ''}</span><span class="cf-dir" dir="ltr">${up}</span>
+      </div>`; })}
   </div>`;
 }
 
@@ -187,6 +213,8 @@ export function Composer(){
   const [text, setText] = useState('');
   const [imgs, setImgs] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [pend, setPend] = useState(null);       // the message on its way: { text, imgs, st:'sending'|'ok'|'err', err }
+  const pendT = useRef(0);
   const [queue, setQueue] = useState([]);       // prompts waiting for a background turn to end (server-side queue)
   const [msg, setMsg] = useState({ text: HINT, kind: '' });
   const [data, setData] = useState({ cmds: [], hist: [], st: 'loading' });
@@ -195,6 +223,9 @@ export function Composer(){
   const [menu, setMenu] = useState('');          // '', 'model', 'effort'
   const [drag, setDrag] = useState(false);
   const [noSlash, setNoSlash] = useState(false); // Esc hides the menu until text changes
+  const [mode, setMode] = useState({ mode: '', terminal: false });   // permission mode of this session
+  const [files, setFiles] = useState(null);      // @ popup rows (null = loading)
+  const [fsel, setFsel] = useState(0);
   const ta = useRef(null), box = useRef(null), file = useRef(null), sidRef = useRef(null), msgT = useRef(0), histI = useRef(-1), escAt = useRef(0), cleared = useRef('');
 
   useEffect(() => {
@@ -225,6 +256,31 @@ export function Composer(){
       const j = await r.json(); setQueue(j.items || []);
     } catch (e) {}
   }
+  // permission mode: read on session switch and when the window gets focus (it may change in the terminal)
+  const loadMode = async sid => { try { const j = await (await fetch('/mode?sid=' + encodeURIComponent(sid), { cache: 'no-store' })).json(); if (sid === sidRef.current && j.mode) setMode(j); } catch (e) {} };
+  useEffect(() => { setMode({ mode: '', terminal: false }); if (!current) return; loadMode(current);
+    const f = () => loadMode(current); addEventListener('focus', f); return () => removeEventListener('focus', f); }, [current]);
+  async function pickMode(m){
+    const sid = current; if (!sid || !m) return;
+    setMode(v => ({ ...v, mode: m })); status('Switching mode…', '');
+    try {
+      const r = await fetch('/prompt', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Viewer-Token': (await getToken()) || '' }, body: JSON.stringify({ sid, mode: m }) });
+      const j = await r.json().catch(() => ({}));
+      if (j.error === 'bad token'){ token = null; }
+      if (j.mode && sid === sidRef.current) setMode({ mode: j.mode, terminal: !!j.terminal });
+      status(j.ok ? (j.terminal ? 'Mode changed' : 'Mode changed — used from your next message')
+        : j.error === 'dialog_open' ? 'Answer the open question first' : j.error === 'not_in_cycle' ? 'This mode is not turned on in this session' : 'Could not change mode', j.ok ? 'ok' : 'warn');
+    } catch (e) { status('Could not reach the viewer server.', 'err'); loadMode(sid); }
+  }
+  const cycleMode = () => { const i = MODE_CYCLE.indexOf(mode.mode); pickMode(MODE_CYCLE[(i + 1) % MODE_CYCLE.length]); };
+  // ↑ on an empty box: take the newest queued message back to edit it (like Claude Code)
+  async function takeBack(){
+    try {
+      const r = await fetch('/prompt', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Viewer-Token': (await getToken()) || '' }, body: JSON.stringify({ sid: current, takeback: 1 }) });
+      const j = await r.json(); setQueue(j.items || []);
+      if (j.ok){ edit(j.text || ''); if (j.images && j.images.length) setImgs(j.images); status('Took it back from the queue', 'ok'); }
+    } catch (e) {}
+  }
   // grow with the text so every line is visible; scroll only past 70% of the window
   useLayoutEffect(() => {
     const el = ta.current; if (!el) return;
@@ -253,6 +309,25 @@ export function Composer(){
   const tok = !noSlash && !/^\S/.test(after) ? before.match(/(^|\s)\/([^\s\/]*)$/) : null;
   const sm = tok ? [tok[0], tok[2]] : null;
   const items = sm ? filterCmds(data.cmds, sm[1]) : [];
+  // @ file mention: the word under the caret starts with "@"
+  const ftok = !sm && !noSlash && !/^\S/.test(after) ? before.match(/(^|\s)@([^\s@]*)$/) : null;
+  const fq = ftok ? ftok[2] : null;
+  useEffect(() => {
+    if (fq === null || !current) return;
+    setFsel(0); let live = true;
+    const id = setTimeout(async () => {
+      try { const j = await (await fetch('/files?sid=' + encodeURIComponent(current) + '&q=' + encodeURIComponent(fq), { cache: 'no-store' })).json(); if (live) setFiles(j.items || []); }
+      catch (e) { if (live) setFiles([]); }
+    }, 120);
+    return () => { live = false; clearTimeout(id); };
+  }, [fq, current]);
+  useEffect(() => { if (fq === null) setFiles(null); }, [fq === null]);
+  const pickFile = f => {
+    const start = caret - fq.length - 1, ins = '@' + f + (f.endsWith('/') ? '' : ' ');
+    const v = text.slice(0, start) + ins + text.slice(caret).replace(/^ /, '');
+    edit(v); const pos = start + ins.length; setCaret(pos);
+    requestAnimationFrame(() => { const el = ta.current; if (el){ el.focus(); el.setSelectionRange(pos, pos); } });
+  };
   // menu opened: refetch if the list failed, is empty, or is old (e.g. the server restarted and the first fetch was lost)
   useEffect(() => {
     if (sm && current && (data.st === 'err' || !data.cmds.length || Date.now() - (data.at || 0) > CMDS_STALE)) loadCmds(current);
@@ -272,6 +347,22 @@ export function Composer(){
     requestAnimationFrame(() => { if (el){ el.focus(); el.setSelectionRange(pos, pos); } });
   };
 
+  // stop the answer Claude is writing (like Esc in the terminal)
+  async function stopTurn(){
+    if (!current) return false;
+    try {
+      const r = await fetch('/prompt', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Viewer-Token': (await getToken()) || '' }, body: JSON.stringify({ sid: current, stop: 1 }) });
+      const j = await r.json().catch(() => ({}));
+      status(j.ok ? 'Stopped' : 'Nothing to stop', j.ok ? 'ok' : 'warn'); return !!j.ok;
+    } catch (e) { status('Could not reach the viewer server.', 'err'); return false; }
+  }
+  // ⌘Enter while Claude works: stop the current answer, then send this one
+  async function sendNow(){
+    if (!text.trim() && !imgs.length) return;
+    if (await stopTurn()) await new Promise(r => setTimeout(r, 900));
+    return send();
+  }
+
   async function addFiles(list){
     const files = [...(list || [])].filter(f => f.type.startsWith('image/'));
     if (!files.length) return false;
@@ -285,21 +376,32 @@ export function Composer(){
     return true;
   }
 
-  async function send(raw){
+  async function send(raw, retried){
     const sid = current, body = (raw ?? text).trim();
-    if ((!body && !imgs.length) || !sid || busy) return;
+    if ((!body && !imgs.length) || !sid || (busy && !retried)) return;
     setBusy(true); status(imgs.length ? 'Sending image…' : 'Sending…', '');
+    // show it at once: clear the box, keep a "sending" card above it; on error the text comes back
+    const own = raw === undefined, sentImgs = own ? imgs : [];
+    if (!retried){
+      clearTimeout(pendT.current); setPend({ text: body, imgs: sentImgs.length, st: 'sending' });
+      if (own){ setText(''); setImgs([]); draftSet(sid, ''); }
+    }
+    const fail = msg => {
+      setPend(p => p && { ...p, st: 'err', err: msg });
+      if (own && ta.current && !ta.current.value.trim()){ setText(body); setImgs(sentImgs); draftSet(sid, body); }
+    };
     try {
       const r = await fetch('/prompt', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Viewer-Token': (await getToken()) || '' },
-        body: JSON.stringify({ sid, text: body, images: raw === undefined ? imgs.map(i => ({ data: i.data })) : [] }) });
+        body: JSON.stringify({ sid, text: body, images: sentImgs.map(i => ({ data: i.data })) }) });
       const j = await r.json().catch(() => ({}));
       if (r.ok && j.ok){
-        if (raw === undefined){ setText(''); setImgs([]); draftSet(sid, ''); }
+        setPend(p => p && { ...p, st: j.queued ? 'queued' : 'ok' }); pendT.current = setTimeout(() => setPend(null), 1800);
         if (body && memo[sid]) memo[sid].hist = [body, ...memo[sid].hist.filter(h => h !== body)];
         if (j.queued) loadQueue(sid);
         status(j.queued ? 'Queued — it is sent when Claude finishes the current answer' : j.background ? 'Sent ✓ — running in the background' : 'Sent ✓', 'ok'); window.playSound && window.playSound('sent'); goLatest(); setBusy(false); return true;
-      } else { if (j.error === 'bad token') token = null; status(SEND_ERR[j.error] || 'Could not send: ' + (j.error || r.status), 'err'); }
-    } catch (e) { status('Could not reach the viewer server.', 'err'); }
+      } else if (j.error === 'bad token' && !retried){ token = null; return send(raw, true); }   // server restarted: get the new token, try once more
+      else { if (j.error === 'bad token') token = null; const m = SEND_ERR[j.error] || 'Could not send: ' + (j.error || r.status); status(m, 'err'); fail(m); }
+    } catch (e) { status('Could not reach the viewer server.', 'err'); fail('Could not reach the viewer server.'); }
     setBusy(false);
   }
 
@@ -310,9 +412,19 @@ export function Composer(){
       if (e.key === 'ArrowUp'){ e.preventDefault(); setSel(s => (s - 1 + items.length) % items.length); return; }
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.isComposing)){ e.preventDefault(); pick(items[Math.min(sel, items.length - 1)]); return; }
     }
+    if (fq !== null && files && files.length){
+      if (e.key === 'ArrowDown'){ e.preventDefault(); setFsel(s => (s + 1) % files.length); return; }
+      if (e.key === 'ArrowUp'){ e.preventDefault(); setFsel(s => (s - 1 + files.length) % files.length); return; }
+      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.isComposing)){ e.preventDefault(); pickFile(files[Math.min(fsel, files.length - 1)]); return; }
+    }
+    if (e.key === 'Tab' && e.shiftKey){ e.preventDefault(); cycleMode(); return; }      // Shift+Tab: next permission mode
     if (e.key === 'Escape'){
-      if (sm){ setNoSlash(true); return; }
-      if (!text && !imgs.length){ e.target.blur(); return; }
+      if (sm || fq !== null){ setNoSlash(true); return; }
+      if (!text && !imgs.length){
+        // like the terminal: Esc stops Claude, only in the session shown here (stopTurn sends `current`)
+        if (working){ e.preventDefault(); stopTurn(); return; }
+        e.target.blur(); return;
+      }
       // Esc twice (within 1.5 s) clears the prompt, like Claude Code
       if (Date.now() - (escAt.current || 0) < 1500){ escAt.current = 0; cleared.current = text; edit(''); setImgs([]); status('Prompt cleared — press ↑ to get it back', 'ok'); }
       else { escAt.current = Date.now(); status('Press Esc again to clear', 'ok'); }
@@ -320,6 +432,7 @@ export function Composer(){
     }
     // ↑ / ↓ walk your earlier prompts when the caret is on the first / last line
     const el = e.target;
+    if (e.key === 'ArrowUp' && queue.length && !el.value && !imgs.length){ e.preventDefault(); takeBack(); return; }
     const hist = cleared.current && cleared.current !== data.hist[0] ? [cleared.current, ...data.hist] : data.hist;   // ↑ first brings back what Esc Esc cleared
     if (e.key === 'ArrowUp' && hist.length && !el.value.slice(0, el.selectionStart).includes('\n') && (histI.current >= 0 || !el.value)){
       e.preventDefault(); histI.current = Math.min(histI.current + 1, hist.length - 1); setText(hist[histI.current]); return;
@@ -327,11 +440,13 @@ export function Composer(){
     if (e.key === 'ArrowDown' && histI.current >= 0 && !el.value.slice(el.selectionEnd).includes('\n')){
       e.preventDefault(); histI.current -= 1; setText(histI.current >= 0 ? hist[histI.current] : ''); return;
     }
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing){ e.preventDefault(); working ? sendNow() : send(); return; }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); send(); }
   }
 
   if (!current) return null;
   const row = sessions.find(s => s.sid === current) || {};
+  const working = !!row.busy;          // Claude is answering in this session now
   const cmd = async (c, v, note) => { setMenu(''); if (await send('/' + c + ' ' + v)) status(note, 'warn'); };
   const closeMenu = back => { setMenu(''); if (back === true) requestAnimationFrame(() => ta.current && ta.current.focus()); };
   return html`<div class=${'composer' + (busy ? ' busy' : '') + (drag ? ' drag' : '')} ref=${box}
@@ -341,6 +456,14 @@ export function Composer(){
     <div class="cmp-inner">
       ${sm && html`<${SlashMenu} items=${items} sel=${Math.min(sel, Math.max(0, items.length - 1))} st=${data.st} slow=${slow}
         onPick=${pick} onHover=${setSel} onRetry=${() => loadCmds(current, true)}/>`}
+      ${fq !== null && html`<${FileMenu} items=${files} sel=${Math.min(fsel, Math.max(0, (files || []).length - 1))} onPick=${pickFile} onHover=${setFsel}/>`}
+      ${pend && html`<div class=${'cmp-pend st-' + pend.st} role="status" aria-live="polite">
+        <span class="cp-ic">${pend.st === 'sending' ? html`<i class="cp-spin"></i>` : pend.st === 'err' ? '!' : '✓'}</span>
+        <bdi class="cp-t" dir="auto">${pend.text || (pend.imgs ? t('Image') : '')}</bdi>
+        ${pend.imgs > 0 && html`<span class="cq-img"><${Icon} d=${I.clip} size=${12}/>${pend.imgs}</span>`}
+        <span class="cp-st">${t(pend.st === 'sending' ? 'Sending…' : pend.st === 'queued' ? 'Queued' : pend.st === 'ok' ? 'Sent' : 'Not sent')}</span>
+        ${pend.st === 'err' && html`<button class="cp-x" aria-label=${t('Close')} onClick=${() => setPend(null)}><${Icon} d=${I.x} size=${12} sw=${2.6}/></button>`}
+      </div>`}
       ${queue.length > 0 && html`<div class="cmp-queue" role="list" aria-label=${t('Queued messages')}>
         <div class="cq-h">${t('Queued')} · ${queue.length}<span>${t('sent one by one when Claude finishes')}</span></div>
         ${queue.map((q, i) => html`<div class="cq-i" role="listitem">
@@ -355,7 +478,7 @@ export function Composer(){
           <div class="cmp-thumb"><img src=${im.data} alt=${im.name}/>
             <button aria-label=${t('Remove image')} onClick=${() => setImgs(v => v.filter((_, j) => j !== i))}><${Icon} d=${I.x} size=${12} sw=${2.6}/></button></div>`)}</div>`}
         <textarea ref=${ta} dir=${text ? 'auto' : (lang === 'en' ? 'ltr' : 'rtl')} rows="1" value=${text} placeholder=${t('Message Claude…')} aria-label=${t('Message Claude')}
-          aria-autocomplete="list" aria-expanded=${String(!!sm)}
+          aria-autocomplete="list" aria-expanded=${String(!!sm || fq !== null)}
           onInput=${e => { edit(e.target.value); syncCaret(e); }} onKeyDown=${onKey}
           onKeyUp=${e => { if (!['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(e.key)) syncCaret(e); }} onClick=${syncCaret} onSelect=${syncCaret}
           onPaste=${e => { const fs = e.clipboardData && e.clipboardData.files; if (fs && fs.length && [...fs].some(f => f.type.startsWith('image/'))){ e.preventDefault(); addFiles(fs); } }}></textarea>
@@ -378,9 +501,22 @@ export function Composer(){
             ${menu === 'effort' && html`<${PickMenu} title="Thinking effort" note="Also becomes your default for new sessions." opts=${EFFORTS}
               onPick=${v => { closeMenu(true); cmd('effort', v, 'Effort changed. It is also your default for new sessions now.'); }} onClose=${closeMenu}/>`}
           </div>
+          ${mode.mode && html`<div class="cmp-menuwrap">
+            <button class=${'cmp-chip cmp-mode m-' + mode.mode} aria-haspopup="menu" aria-expanded=${String(menu === 'mode')}
+              data-tip=${t('Permission mode (Shift+Tab to switch)')} onClick=${e => { e.stopPropagation(); setMenu(menu === 'mode' ? '' : 'mode'); }}>
+              <${Icon} d=${I.shield} size=${14}/><span>${t(modeLabel(mode.mode))}</span><${Icon} d=${I.down} size=${12}/></button>
+            ${menu === 'mode' && html`<${PickMenu} title="Permission mode" note=${mode.terminal ? 'Pressed as Shift+Tab in the terminal.' : 'Used from your next message.'}
+              opts=${mode.terminal ? MODES.filter(m => m[0] !== 'dontAsk') : MODES} cur=${mode.mode} onPick=${v => { closeMenu(true); pickMode(v); }} onClose=${closeMenu}/>`}
+          </div>`}
           <span class="cmp-sp"></span>
-          <button class="cmp-send" disabled=${busy || (!text.trim() && !imgs.length)} aria-label=${t('Send')} data-tip=${t('Send (Enter)')} onClick=${() => send()}>
-            <${Icon} d=${I.up} size=${16} sw=${2.4}/></button>
+          ${working && !text.trim() && !imgs.length
+            ? html`<button class="cmp-send cmp-stop" aria-label=${t('Stop')} data-tip=${t('Stop Claude (Esc)')} onClick=${stopTurn}>
+                <${Icon} d=${I.stop} size=${14}/></button>`
+            : working
+            ? html`<button class="cmp-send cmp-q" disabled=${busy} aria-label=${t('Add to queue')} data-tip=${t('Add to queue: sent when Claude finishes (Enter) · ⌘Enter: stop and send now')} onClick=${() => send()}>
+                <${Icon} d=${I.queue} size=${16} sw=${2.2}/></button>`
+            : html`<button class="cmp-send" disabled=${busy || (!text.trim() && !imgs.length)} aria-label=${t('Send')} data-tip=${t('Send (Enter)')} onClick=${() => send()}>
+                <${Icon} d=${I.up} size=${16} sw=${2.4}/></button>`}
         </div>
       </div>
       <div class="cmp-foot" dir=${lang === 'en' ? 'ltr' : 'rtl'}>

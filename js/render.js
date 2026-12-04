@@ -200,13 +200,13 @@ function pasteBox(txt, k){
 // subagent hand-back / peer message -> clean report text
 function parseAgentMsg(body){
   let b=body.replace(/^\s*Another Claude session sent a message:\s*/,'');
-  const m=b.match(/<agent-message\b([^>]*)>([\s\S]*?)(?:<\/agent-message>|$)/);
-  let from='', inner=b;
-  if (m){ from=(m[1].match(/from="([^"]*)"/)||[])[1]||''; inner=m[2]; }
+  const m=b.match(/<(agent-message|cross-session-message|teammate-message|channel)\b([^>]*)>([\s\S]*?)(?:<\/\1>|$)/);
+  let from='', inner=b, name='', peer=false;
+  if (m){ from=(m[2].match(/\bfrom="([^"]*)"/)||[])[1]||''; name=(m[2].match(/\bfrom-name="([^"]*)"/)||[])[1]||''; peer=m[1]!=='agent-message'; inner=m[3]; if (!from) from=(m[2].match(/\b(?:teammate_id|source|server)="([^"]*)"/)||[])[1]||''; }
   const hand=/^\s*\[Subagent hand-back\]/.test(inner);
   inner=inner.replace(/^\s*\[Subagent hand-back\][\s\S]*?The report follows:[^\n]*\n/,'');
   inner=inner.split('\n').map(l=>l.replace(/^  /,'')).join('\n').trim();
-  return { from, hand, text:inner };
+  return { from, hand, text:inner, name, peer };
 }
 function firstLine(md){ return (md.split('\n').find(l=>l.trim() && !/^```/.test(l))||'').replace(/[*_`#>]/g,'').trim().slice(0,170); }
 function renderChip(blk){
@@ -221,8 +221,8 @@ function renderChip(blk){
   }
   if (blk.type==='agentmsg'){
     const p=parseAgentMsg(b); const row=agentById(p.from||e.a.from);
-    const who=(row&&row.desc)||e.a.name||'agent';
-    const sum=badge('agent','bot',p.hand?'Agent report':'Agent message')+'<span class="x" style="color:var(--text-2)">'+esc(who)+'</span>'
+    const who=(row&&row.desc)||p.name||e.a.name||'agent';
+    const sum=badge('agent','bot',p.hand?'Agent report':(p.peer?'Session message':'Agent message'))+'<span class="x" style="color:var(--text-2)">'+esc(who)+'</span>'
       +'<span class="ttl" dir="auto">'+esc(firstLine(p.text))+'</span>'+(row?openBtn(row):'');
     return makeDetails(e.i,'chip agentmsg', sum, x=>x.appendChild(renderMd(p.text, view+':'+e.i)), expandReports);
   }

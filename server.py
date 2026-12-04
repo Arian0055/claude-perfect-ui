@@ -33,7 +33,27 @@ TEXT_EXT = {"php", "blade", "py", "js", "mjs", "cjs", "ts", "tsx", "jsx", "vue",
 # Secret for POST /prompt. Only a page served from this origin can read it
 # (GET /token has no CORS headers), and the custom header forces a CORS
 # preflight we never answer, so other websites cannot send prompts.
-TOKEN = secrets.token_urlsafe(24)
+def _load_token():
+    """Same token across restarts (kept in a 600 file), so open pages keep working
+    after the server restarts instead of failing with "bad token"."""
+    path = os.path.join(BASE, ".token")
+    try:
+        t = open(path).read().strip()
+        if len(t) >= 24:
+            return t
+    except OSError:
+        pass
+    t = secrets.token_urlsafe(24)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(t)
+    except OSError:
+        pass
+    return t
+
+
+TOKEN = _load_token()
 SESSIONS_DIR = os.path.join(HOME, ".claude", "sessions")
 
 # Types text into the iTerm2 session that owns a tty. Text arrives as argv,
@@ -973,6 +993,206 @@ def bg_unqueue(sid, idx):
     return False
 
 
+def bg_takeback(sid):
+    """↑ in the box: take the newest queued prompt back out, with its pictures (as data URLs)."""
+    import base64, mimetypes
+    with _BG_LOCK:
+        q = BG_QUEUE.get(sid) or []
+        if not q:
+            return None
+        text, paths = q.pop()
+    imgs = []
+    for p in paths:
+        try:
+            with open(p, "rb") as f:
+                imgs.append({"name": os.path.basename(p), "data": "data:%s;base64,%s" % (
+                    mimetypes.guess_type(p)[0] or "image/png", base64.b64encode(f.read()).decode())})
+        except OSError:
+            pass
+    return {"text": text, "images": imgs}
+
+
+# ---------- permission mode (Shift+Tab in Claude Code) ----------
+# CLI names. "manual" = the normal mode that asks before edits (transcripts may say "default").
+MODES = ("manual", "acceptEdits", "plan", "auto", "bypassPermissions", "dontAsk")
+_MODE_FILE = os.path.join(BASE, "modes.json")
+_MODE_TEXT = ((r"accept edits on", "acceptEdits"), (r"plan mode on", "plan"), (r"bypass permissions on", "bypassPermissions"),
+              (r"auto mode on", "auto"), (r"don.?t ask( mode)? on", "dontAsk"))
+
+
+def _saved_modes():
+    try:
+        with open(_MODE_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+            return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _norm_mode(m):
+    m = str(m or "")
+    return "manual" if m == "default" else m if m in MODES else ""
+
+
+def _screen_mode(screen):
+    """Mode line Claude Code shows under the prompt box ("⏸ plan mode on (shift+tab to cycle)")."""
+    tail = "\n".join([l for l in screen.replace("\r", "").split("\n") if l.strip()][-8:]).lower()
+    for pat, m in _MODE_TEXT:
+        if re.search(pat, tail):
+            return m
+    return "manual"
+
+
+def _read_screen(tty):
+    r = subprocess.run(["osascript", "-", tty], input=SCREEN_SCRIPT, capture_output=True, text=True, timeout=15)
+    out = r.stdout or ""
+    return out[7:] if out.startswith("SCREEN:") else None
+
+
+def _transcript_mode(sid):
+    for p in glob.glob(os.path.join(PROJECTS_DIR, "*", sid + ".jsonl")):
+        try:
+            with open(p, "rb") as f:
+                f.seek(max(0, os.path.getsize(p) - 262144))
+                found = re.findall(rb'"permissionMode":\s*"([A-Za-z]+)"', f.read())
+        except OSError:
+            continue
+        if found:
+            return _norm_mode(found[-1].decode())
+    return ""
+
+
+def session_mode(sid):
+    """{mode, terminal}. Terminal: read from its screen. Background: what you picked here,
+    else the global bg setting, else the last mode the transcript recorded."""
+    if not re.fullmatch(r"[0-9a-f-]{36}", sid or ""):
+        return {"error": "bad session"}
+    tty = session_tty(sid) if sys.platform == "darwin" else None
+    if tty:
+        try:
+            scr = _read_screen(tty)
+            if scr is not None:
+                return {"mode": _screen_mode(scr), "terminal": True}
+        except Exception:
+            pass
+    m = _norm_mode(_saved_modes().get(sid)) or _norm_mode(cfg_value("bg_permission_mode", "")) or _transcript_mode(sid) or "manual"
+    return {"mode": m, "terminal": False}
+
+
+def set_mode(sid, mode):
+    """Terminal: press Shift+Tab until its screen shows the mode (max 6 presses).
+    Background: remember it; the next `claude -p` gets --permission-mode."""
+    mode = _norm_mode(mode)
+    if not re.fullmatch(r"[0-9a-f-]{36}", sid or "") or not mode:
+        return 400, {"error": "bad mode"}
+    tty = session_tty(sid) if sys.platform == "darwin" else None
+    if tty:
+        for _ in range(7):
+            scr = _read_screen(tty)
+            if scr is None:
+                break
+            if _screen_mode(scr) == mode:
+                return 200, {"ok": True, "mode": mode, "terminal": True}
+            if parse_permission(scr):
+                return 409, {"error": "dialog_open"}         # a question is on screen: keys would answer it
+            out, _ = _send_keys(tty, [27, 91, 90])          # Shift+Tab = ESC [ Z
+            if out != "ok":
+                break
+            time.sleep(0.35)
+        scr = _read_screen(tty) or ""
+        return 200, {"ok": False, "mode": _screen_mode(scr), "terminal": True, "error": "not_in_cycle"}
+    with _BG_LOCK:
+        d = _saved_modes(); d[sid] = mode
+        if len(d) > 500:
+            d = dict(list(d.items())[-500:])
+        tmp = _MODE_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        os.replace(tmp, _MODE_FILE)
+    return 200, {"ok": True, "mode": mode, "terminal": False}
+
+
+# ---------- @ file mention: project files for the composer popup ----------
+_FILES_CACHE = {}
+_SKIP_DIRS = {".git", "node_modules", "vendor", "__pycache__", ".venv", "venv", "dist", "build", ".next", ".cache", ".idea"}
+
+
+def _project_files(cwd):
+    c = _FILES_CACHE.get(cwd)
+    if c and time.time() - c[0] < 30:
+        return c[1]
+    files = []
+    try:
+        r = subprocess.run(["git", "-C", cwd, "ls-files", "-co", "--exclude-standard"], capture_output=True, text=True, timeout=8)
+        if r.returncode == 0:
+            files = [l for l in r.stdout.split("\n") if l][:20000]
+    except Exception:
+        pass
+    if not files:
+        for root, dirs, fs in os.walk(cwd):
+            dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".")]
+            rel = os.path.relpath(root, cwd)
+            files += [f if rel == "." else os.path.join(rel, f) for f in fs]
+            if len(files) > 20000:
+                break
+    dirs = sorted({os.path.dirname(f) + "/" for f in files if os.path.dirname(f)})
+    allp = dirs + files
+    if len(_FILES_CACHE) > 20:
+        _FILES_CACHE.clear()
+    _FILES_CACHE[cwd] = (time.time(), allp)
+    return allp
+
+
+def list_files(sid, q):
+    """Best 40 paths for `@q`: name starts with q, then name has q, then path has q, then letters in order."""
+    cwd = session_cwd(sid) if re.fullmatch(r"[0-9a-f-]{36}", sid or "") else None
+    if not cwd or not os.path.isdir(cwd):
+        return []
+    q = (q or "").lower()[:200]
+    paths = _project_files(cwd)
+    if not q:
+        top = [p for p in paths if "/" not in p.rstrip("/")]
+        return top[:40]
+    rx = re.compile(".*?".join(map(re.escape, q)))
+    scored = []
+    for p in paths:
+        lp = p.lower(); name = lp.rstrip("/").rsplit("/", 1)[-1]
+        s = 0 if name.startswith(q) else 1 if q in name else 2 if q in lp else 3 if rx.search(lp) else 9
+        if s < 9:
+            scored.append((s, len(p), p))
+    scored.sort()
+    return [p for _, _, p in scored[:40]]
+
+
+def stop_turn(sid):
+    """Stop the answer Claude is writing now, like Esc in the terminal.
+    Background run: SIGINT (then terminate after 4 s). Terminal: press Esc in its tab."""
+    import signal
+    with _BG_LOCK:
+        proc = BG_PROCS.get(sid)
+    if proc and proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGINT) if os.name != "nt" else proc.terminate()
+        except OSError:
+            pass
+        def force():
+            time.sleep(4)
+            if proc.poll() is None:
+                try:
+                    proc.terminate()
+                except OSError:
+                    pass
+        threading.Thread(target=force, daemon=True).start()
+        return True
+    if not _index_rows().get(sid, {}).get("busy"):
+        return False                                  # nothing to stop: never send a stray Esc
+    tty = session_tty(sid)
+    if tty and sys.platform == "darwin":
+        out, _ = _send_keys(tty, [27])
+        return out == "ok"
+    return False
+
+
 def bg_sendnow(sid, idx):
     """Move a queued prompt to the front and stop the running turn (like Esc in the
     terminal); _bg_after then sends it at once."""
@@ -1026,7 +1246,7 @@ def _start_bg(sid, text, paths):
     # knows it is an image (it can Read the file) and the viewer shows it as one
     prompt = text + ("\n\n" + "\n".join("[Image: source: %s]" % p for p in paths) if paths else "")
     cmd = [exe, "-p", "--resume", sid, prompt]
-    mode = str(cfg_value("bg_permission_mode", "") or "")
+    mode = _norm_mode(_saved_modes().get(sid)) or str(cfg_value("bg_permission_mode", "") or "")
     if re.fullmatch(r"[A-Za-z]+", mode):
         cmd[1:1] = ["--permission-mode", mode]
     logdir = os.path.join(BASE, "bg"); os.makedirs(logdir, exist_ok=True)
@@ -1773,6 +1993,11 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(list_models(parse_qs(u.query).get("sid", [""])[0]))
         if u.path == "/queue":
             return self.send_json({"items": bg_queue(parse_qs(u.query).get("sid", [""])[0])})
+        if u.path == "/mode":
+            return self.send_json(session_mode(parse_qs(u.query).get("sid", [""])[0]))
+        if u.path == "/files":
+            qs = parse_qs(u.query)
+            return self.send_json({"items": list_files(qs.get("sid", [""])[0], qs.get("q", [""])[0])})
         if u.path == "/token":
             return self.send_json({"token": TOKEN})
         if u.path == "/open-apps":
@@ -1824,6 +2049,17 @@ class Handler(SimpleHTTPRequestHandler):
                                               str(body.get("sig", "")), body.get("text") or "",
                                               str(body.get("op") or ""), body.get("index") or 0, body.get("note") or "")
             return self.send_json({"ok": True} if ok else {"error": err}, code)
+        if body.get("stop"):
+            sid = str(body.get("sid", ""))
+            if not re.fullmatch(r"[0-9a-f-]{36}", sid):
+                return self.send_json({"error": "bad session"}, 400)
+            return self.send_json({"ok": stop_turn(sid)})
+        if body.get("mode"):
+            code, res = set_mode(str(body.get("sid", "")), str(body.get("mode")))
+            return self.send_json(res, code)
+        if body.get("takeback"):
+            res = bg_takeback(str(body.get("sid", "")))
+            return self.send_json({"ok": bool(res), **(res or {}), "items": bg_queue(str(body.get("sid", "")))})
         if body.get("sendnow") is not None:
             ok = bg_sendnow(str(body.get("sid", "")), int(body.get("sendnow") or 0))
             return self.send_json({"ok": ok, "items": bg_queue(str(body.get("sid", "")))})
