@@ -139,5 +139,8 @@ function initControls(){
     }[c];
     if (act){ e.preventDefault(); act(); }
   });
+  // running inside the Claude View mac app? it puts "ClaudeView/<version>" in the user agent
+  const av=(navigator.userAgent.match(/ClaudeView\/([\w.\-]+)/)||[])[1];
+  const vi=document.getElementById('verInfo'); if (vi) vi.textContent = av ? 'Claude View '+av : '';
   paintLock(); paintBtns();
 }

@@ -2,6 +2,8 @@ import Cocoa
 import WebKit
 
 let APP_URL = "http://127.0.0.1:8787/"
+let APP_VERSION = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+let APP_BUILD = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
 let FRAME_KEY = "ClaudeSessionWindowFrame"
 let NARROW_WIDTH: CGFloat = 500
 
@@ -77,6 +79,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
+        // lets the viewer page show which app version it runs in
+        config.applicationNameForUserAgent = "ClaudeView/\(APP_VERSION)"
 
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
@@ -117,6 +121,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         }
     }
 
+    @objc func showAbout() {
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationVersion: APP_VERSION,
+            .version: "build \(APP_BUILD)",
+            .credits: NSAttributedString(string: "Reads your Claude Code sessions right-to-left.\nViewer: \(APP_URL)"),
+        ])
+    }
+
     func setupMenu() {
         let mainMenu = NSMenu()
 
@@ -125,6 +138,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         mainMenu.addItem(appItem)
         let appMenu = NSMenu()
         appItem.submenu = appMenu
+        appMenu.addItem(withTitle: "About Claude View", action: #selector(showAbout), keyEquivalent: "")
+        appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         appMenu.addItem(withTitle: "Quit Claude View", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 

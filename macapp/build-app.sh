@@ -6,6 +6,8 @@ APP_NAME="Claude View"
 BUNDLE_ID="com.local.claudeview"
 BUILD_DIR=".build/release"
 APP_DIR="$APP_NAME.app"
+VERSION="$(tr -d ' \n' < VERSION 2>/dev/null || echo 0.0.0)"
+BUILD="$(date +%Y%m%d%H%M)"   # always increases
 
 echo "==> Building release binary..."
 swift build -c release
@@ -29,8 +31,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
     <key>CFBundleExecutable</key><string>ClaudeView</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$BUILD</string>
     <key>LSMinimumSystemVersion</key><string>12.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSAppTransportSecurity</key>
@@ -57,4 +59,4 @@ PLIST
 # Ad-hoc sign so Gatekeeper lets it run locally.
 codesign --force --deep --sign - "$APP_DIR" 2>/dev/null || true
 
-echo "==> Done: $(pwd)/$APP_DIR"
+echo "==> Done: $(pwd)/$APP_DIR  (v$VERSION, build $BUILD)"

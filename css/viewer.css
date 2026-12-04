@@ -132,7 +132,8 @@
   .keys div{ display:flex; align-items:center; gap:10px; padding:3px 0; font-size:12.5px; color:var(--text-2); }
   .keys .kbd{ min-width:34px; text-align:center; color:var(--text); font-size:11px; padding:1px 5px; }
   .sp-body .hint{ margin:8px 0 4px; font-size:11.5px; color:var(--muted); }
-  .sp-foot{ padding:10px 14px; border-top:1px solid var(--line); display:flex; justify-content:flex-end; }
+  .sp-foot{ padding:10px 14px; border-top:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .sp-ver{ font-family:var(--font-mono); font-size:11px; color:var(--dim); direction:ltr; }
   /* setting effects */
   body.notok .stat.tokc, body.notok #meta, body.notok .tab .tok, body.notok .achip .n, body.notok .tk{ display:none !important; }
   body.notime .time{ display:none; }
@@ -162,7 +163,7 @@
   body.rtlui .stat, body.rtlui .x, body.rtlui .badge, body.rtlui .lmnote, body.rtlui .kbd, body.rtlui .dk-new, body.rtlui .chip, body.rtlui h4{ letter-spacing:0 !important; }
   body.rtlui .sp-body, body.rtlui .sp-head, body.rtlui .lcard, body.rtlui #toast{ font-family:'Vazirmatn','Inter Variable',system-ui,sans-serif; }
   body.rtlui .srow .st small{ line-height:1.6; } body.rtlui .sp-body h4{ letter-spacing:0; }
-  body.rtlui .sp-x{ margin-left:0; margin-right:auto; } body.rtlui .sp-foot{ justify-content:flex-start; } body.rtlui .lcard{ direction:rtl; text-align:right; }
+  body.rtlui .sp-x{ margin-left:0; margin-right:auto; }  body.rtlui .lcard{ direction:rtl; text-align:right; }
   .setpop .seg2, .setpop .stepper, .setpop .switch{ direction:ltr; }
   /* tooltips */
   [data-tip]{ position:relative; }
